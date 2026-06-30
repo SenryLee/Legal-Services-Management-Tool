@@ -26,14 +26,16 @@ export default function InboxPanel({
   const [entries, setEntries] = useState<InboxEntry[]>([])
   const [busy, setBusy] = useState(false)
   const [analyzing, setAnalyzing] = useState<string | null>(null)
+  const [listError, setListError] = useState<string>('')
 
   const refresh = useCallback(async () => {
     if (!workspacePath) return
     try {
       const pending = await listPending(workspacePath)
       setEntries(mergeInboxEntries(pending))
-    } catch {
-      // ignore
+      setListError('')
+    } catch (err) {
+      setListError(`收件箱读取失败：${String(err)}`)
     }
   }, [workspacePath])
 
@@ -249,6 +251,22 @@ export default function InboxPanel({
           支持 PDF、DOCX、TXT、MD、图片等格式
         </p>
       </div>
+
+      {listError ? (
+        <div
+          style={{
+            background: '#fef2f2',
+            border: '1px solid #fecaca',
+            color: '#b91c1c',
+            padding: '0.75rem 1rem',
+            borderRadius: 8,
+            marginBottom: '1rem',
+            fontSize: 13,
+          }}
+        >
+          {listError}
+        </div>
+      ) : null}
 
       {entries.length > 0 && (
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>

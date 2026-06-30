@@ -28,6 +28,7 @@ export default function DynamicForm({
   relationIndex,
   onFieldCommit,
   onOpenReference,
+  fieldErrors,
 }: {
   fields: FieldDefinition[]
   value: Record<string, unknown>
@@ -36,6 +37,7 @@ export default function DynamicForm({
   relationIndex?: RelationIndex
   onFieldCommit?: (fieldKey: string, value: unknown) => void
   onOpenReference?: (target: RelationTarget) => void
+  fieldErrors?: Record<string, string>
 }) {
   const setValue = (key: string, next: unknown) => {
     onChange({ ...value, [key]: next })
@@ -157,6 +159,11 @@ export default function DynamicForm({
                 ) : null}
               </>
             )}
+            {fieldErrors?.[field.key] ? (
+              <span className="field-error" style={{ color: '#dc2626', fontSize: 12, marginTop: 2, display: 'block' }}>
+                {fieldErrors[field.key]}
+              </span>
+            ) : null}
           </label>
         )
       })}

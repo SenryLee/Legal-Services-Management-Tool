@@ -386,6 +386,29 @@ const extractFields = async (
     return { fields: {}, unresolved: ['未知模块，无法抽取字段'] }
   }
   if (!isAiReady(settings)) {
+    // LOCAL fallback: use regex keyword matching against field labels
+    const localFields: Record<string, ExtractFieldResult> = {}
+    const localUnresolved: string[] = []
+    for (const field of definition.fields) {
+      const regex = new RegExp(
+        `${escapeRegex(field.label)}[：:\\s]*([^\\n]{0,200})`,
+        'i',
+      )
+      const match = text.match(regex)
+      if (match && match[1].trim()) {
+        const coerced = coerceExtractedValue(match[1].trim(), field)
+        if (coerced) {
+          localFields[field.key] = { ...coerced, confidence: 0.4 }
+        } else {
+          localUnresolved.push(field.key)
+        }
+      } else if (field.required) {
+        localUnresolved.push(field.key)
+      }
+    }
+    if (Object.keys(localFields).length > 0) {
+      return { fields: localFields, unresolved: localUnresolved }
+    }
     return { fields: {}, unresolved: ['AI 未配置，无法抽取字段'] }
   }
 
@@ -618,6 +641,9 @@ const buildConflictWarning = (
     recommendation: `对方当事人中包含现有客户（${[...new Set(matchedClients)].join('、')}），建议进行利益冲突检查。`,
   }
 }
+
+const escapeRegex = (s: string): string =>
+  s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const splitParties = (text: string): string[] => {
   if (!text) return []
@@ -856,8 +882,9 @@ export const listPending = async (workspacePath: string): Promise<InboxEntry[]> 
   if (isTauri()) {
     try {
       return mergeInboxEntries(await invoke<InboxEntry[]>('inbox_list_pending', { workspacePath }))
-    } catch {
-      // Fall through to localStorage
+    } catch (err) {
+      console.error('listPending failed:', err)
+      throw new Error(`读取待处理收件箱失败：${String(err)}`)
     }
   }
 
@@ -871,8 +898,9 @@ export const listProcessed = async (
   if (isTauri()) {
     try {
       return mergeInboxEntries(await invoke<InboxEntry[]>('inbox_list_processed', { workspacePath, month }))
-    } catch {
-      // Fall through
+    } catch (err) {
+      console.error('listProcessed failed:', err)
+      throw new Error(`读取已处理收件箱失败：${String(err)}`)
     }
   }
 

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use tauri::Manager;
 
 mod ai;
+mod ai_agent;
 mod attachments;
 mod config;
 mod demo;
@@ -13,6 +14,7 @@ mod drafting;
 mod inbox;
 mod litigation_organizer;
 mod notes;
+mod tools;
 mod workspace;
 
 use workspace::{
@@ -256,6 +258,12 @@ pub(crate) fn create_record_internal(
     mut fields: Map<String, Value>,
     body: String,
 ) -> AppResult<(PathBuf, String)> {
+    // Validate: title must be non-empty
+    let pre_title = title_from_fields(&fields, "");
+    if pre_title.trim().is_empty() {
+        return Err("ValidationError: title 字段不能为空。".into());
+    }
+
     let year = record_year(&fields);
     let id = next_record_id(root, module_key, &year);
     let title = title_from_fields(&fields, &id);
@@ -284,7 +292,7 @@ pub(crate) fn create_record_internal(
     };
     let markdown = render_markdown(&fields, &markdown_body)?;
     fs::write(&target, markdown).map_err(stringify)?;
-    create_linked_litigation_calendar_events(root, module_key, &id, &fields)?;
+    create_linked_case_calendar_events(root, module_key, &id, &fields, module_key)?;
     Ok((target, id))
 }
 
@@ -326,51 +334,116 @@ fn update_record(
         .unwrap_or(&module_key)
         .to_string();
     let title = title_from_fields(&fields, &id);
+    if title.trim().is_empty() {
+        return Err("ValidationError: title 字段不能为空。".into());
+    }
 
-    fields.insert("id".into(), Value::String(id));
-    fields.insert("module".into(), Value::String(module));
+    fields.insert("id".into(), Value::String(id.clone()));
+    fields.insert("module".into(), Value::String(module.clone()));
     fields.insert("title".into(), Value::String(title));
 
+    // Check if date-related fields changed and regenerate calendar events
+    let date_fields = ["hearing_date", "limitation_deadline", "next_task_due", "contract_date"];
+    let dates_changed = date_fields.iter().any(|key| {
+        let old_val = existing_fields.get(*key).map(value_to_string).unwrap_or_default();
+        let new_val = fields.get(*key).map(value_to_string).unwrap_or_default();
+        old_val != new_val
+    });
+
     let markdown = render_markdown(&fields, &body)?;
-    fs::write(target, markdown).map_err(stringify)?;
+    fs::write(&target, markdown).map_err(stringify)?;
+
+    // Regenerate calendar events if this is a matter-type record with date changes
+    if (module == "litigation" || module == "non_litigation") && dates_changed {
+        if let Some(parent) = target.parent() {
+            let _ = clear_case_calendar_events(parent);
+        }
+        let _ = create_linked_case_calendar_events(&root, &module, &id, &fields, &module);
+    }
+
     load_snapshot(&root)
 }
 
-fn create_linked_litigation_calendar_events(
+/// Helper: delete all .md files in {case_root}/events/
+fn clear_case_calendar_events(case_root: &Path) -> AppResult<()> {
+    let events_dir = case_root.join("events");
+    if !events_dir.exists() || !events_dir.is_dir() {
+        return Ok(());
+    }
+    for entry in walkdir::WalkDir::new(&events_dir)
+        .min_depth(1)
+        .into_iter()
+        .filter_map(|e| e.ok())
+    {
+        let path = entry.path();
+        if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("md") {
+            fs::remove_file(path).map_err(stringify)?;
+        }
+    }
+    Ok(())
+}
+
+fn create_linked_case_calendar_events(
     root: &Path,
-    module_key: &str,
+    _module_key: &str,
     source_id: &str,
     fields: &Map<String, Value>,
+    module_type: &str,
 ) -> AppResult<()> {
-    if module_key != "litigation" {
+    if module_type != "litigation" && module_type != "non_litigation" {
         return Ok(());
     }
 
     let matter_title = title_from_fields(fields, source_id);
-    let events = [
-        (
-            format!("{} · 开庭", matter_title),
-            "开庭".to_string(),
-            value_to_string(fields.get("hearing_date").unwrap_or(&Value::Null)),
-            "由诉讼案件自动生成的开庭日程。".to_string(),
-        ),
-        (
-            format!("{} · 关键期限", matter_title),
-            "期限".to_string(),
-            value_to_string(fields.get("limitation_deadline").unwrap_or(&Value::Null)),
-            "由诉讼案件自动生成的关键期限。".to_string(),
-        ),
-        (
-            fields
-                .get("next_task")
-                .map(value_to_string)
-                .filter(|value| !value.trim().is_empty())
-                .unwrap_or_else(|| format!("{} · 下一步任务", matter_title)),
-            "任务".to_string(),
-            value_to_string(fields.get("next_task_due").unwrap_or(&Value::Null)),
-            "由诉讼案件自动生成的任务安排。".to_string(),
-        ),
-    ];
+
+    let events: Vec<(String, String, String, String)> = if module_type == "litigation" {
+        vec![
+            (
+                format!("{} · 开庭", matter_title),
+                "开庭".to_string(),
+                value_to_string(fields.get("hearing_date").unwrap_or(&Value::Null)),
+                "由诉讼案件自动生成的开庭日程。".to_string(),
+            ),
+            (
+                format!("{} · 关键期限", matter_title),
+                "期限".to_string(),
+                value_to_string(fields.get("limitation_deadline").unwrap_or(&Value::Null)),
+                "由诉讼案件自动生成的关键期限。".to_string(),
+            ),
+            (
+                fields
+                    .get("next_task")
+                    .map(value_to_string)
+                    .filter(|value| !value.trim().is_empty())
+                    .unwrap_or_else(|| format!("{} · 下一步任务", matter_title)),
+                "任务".to_string(),
+                value_to_string(fields.get("next_task_due").unwrap_or(&Value::Null)),
+                "由诉讼案件自动生成的任务安排。".to_string(),
+            ),
+        ]
+    } else {
+        // non_litigation: 1-2 events based on deadline fields
+        let mut non_lit_events = Vec::new();
+        let delivery_deadline = value_to_string(fields.get("delivery_deadline").unwrap_or(&Value::Null));
+        if delivery_deadline.trim().chars().count() >= 7 {
+            non_lit_events.push((
+                format!("{} · 交付期限", matter_title),
+                "期限".to_string(),
+                delivery_deadline,
+                "由非诉业务自动生成的交付期限。".to_string(),
+            ));
+        }
+        let received_at = value_to_string(fields.get("received_at").unwrap_or(&Value::Null));
+        if received_at.trim().chars().count() >= 7 {
+            non_lit_events.push((
+                format!("{} · 接收日期", matter_title),
+                "任务".to_string(),
+                received_at,
+                "由非诉业务自动生成的接收日期记录。".to_string(),
+            ));
+        }
+        non_lit_events
+    };
 
     for (title, event_type, date, body) in events {
         if date.trim().chars().count() < 7 {
@@ -412,6 +485,27 @@ fn delete_record(workspace_path: String, record_path: String) -> AppResult<Works
     if target.extension().and_then(|ext| ext.to_str()) != Some("md") {
         return Err("只能删除 Markdown 记录文件。".into());
     }
+
+    // Before deleting, check if this is a litigation/non_litigation record and clear its calendar events
+    if let Some(parent) = target.parent() {
+        // Determine if this is a matter-type record by reading frontmatter
+        if let Ok(raw) = fs::read_to_string(&target) {
+            if let Some((frontmatter, _)) = split_frontmatter(&raw) {
+                if let Ok(value) = serde_yaml::from_str::<Value>(frontmatter) {
+                    let module = value
+                        .get("module")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if module == "litigation" || module == "non_litigation" {
+                        // Clear events in matters/{year}/{id}/events/
+                        // parent is matters/{year}/{id}
+                        let _ = clear_case_calendar_events(parent);
+                    }
+                }
+            }
+        }
+    }
+
     // For index.md inside a folder (clients, contracts, matters) — delete the whole folder
     if target.file_name().and_then(|n| n.to_str()) == Some("index.md") {
         if let Some(parent) = target.parent() {
@@ -423,6 +517,8 @@ fn delete_record(workspace_path: String, record_path: String) -> AppResult<Works
     load_snapshot(&root)
 }
 
+// DEPRECATED: not currently used; superseded by TS-side analyzeClientConflicts.
+#[allow(dead_code)]
 #[tauri::command]
 fn run_conflict_check(records: Vec<RecordSummary>, terms: Vec<String>) -> Vec<ConflictHit> {
     let normalized: Vec<String> = terms
@@ -625,6 +721,8 @@ pub fn run() {
             notes::note_list,
             notes::note_read_body,
             notes::note_search,
+            notes::note_list_folders,
+            notes::note_fulltext_search,
             attachments::record_attachments_dir,
             attachments::list_attachments,
             attachments::add_attachments,
@@ -639,6 +737,19 @@ pub fn run() {
             drafting::drafting_save_template,
             drafting::drafting_delete_template,
             drafting::drafting_update_metadata,
+            drafting::drafting_save_draft,
+            ai::ai_agent_chat,
+            ai_agent::ai_agent_run,
+            ai_agent::ai_agent_confirm,
+            ai_agent::ai_archive_scan,
+            ai_agent::ai_archive_execute,
+            tools::fs_tools::agent_list_dir,
+            tools::fs_tools::agent_read_document,
+            tools::fs_tools::agent_stat_file,
+            tools::fs_tools::agent_move_file,
+            tools::case_tools::agent_get_case_context,
+            tools::case_tools::agent_search_records,
+            tools::case_tools::agent_update_record_field,
         ])
         .run(tauri::generate_context!())
         .expect("error while running legalbiz app");

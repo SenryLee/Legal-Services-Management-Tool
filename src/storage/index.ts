@@ -31,7 +31,9 @@ export {
   createRecord,
   updateRecord,
   deleteRecord,
+  // DEPRECATED: not currently used; superseded by analyzeClientConflicts
   runConflictCheck,
+  // DEPRECATED: not currently used; superseded by analyzeClientConflicts
   localConflictCheck,
   generateLedgerSnapshot,
 } from './records'

@@ -163,6 +163,7 @@ const appendLinkedCalendarEvents = (
   }
 }
 
+// DEPRECATED: not currently used; superseded by analyzeClientConflicts.
 export const runConflictCheck = async (
   snapshot: WorkspaceSnapshot,
   terms: string[],
@@ -176,6 +177,7 @@ export const runConflictCheck = async (
   return localConflictCheck(snapshot.records, terms)
 }
 
+// DEPRECATED: not currently used; superseded by analyzeClientConflicts.
 export const localConflictCheck = (records: RecordSummary[], terms: string[]): ConflictHit[] => {
   const normalized = terms
     .map((item) => item.trim())

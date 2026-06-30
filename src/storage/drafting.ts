@@ -61,6 +61,7 @@ export interface VariableDetectionResult {
   category: string
   variables: TemplateVariable[]
   rawResponse?: string
+  error?: string
 }
 
 export interface TemplateSyncResult {
@@ -128,6 +129,25 @@ export const saveDocx = async (path: string, base64Data: string): Promise<void> 
     return
   }
   await invoke('drafting_save_docx', { path, base64Data })
+}
+
+export const saveDraft = async (
+  workspacePath: string,
+  base64Data: string,
+  draftName: string,
+  relatedRecordId?: string,
+): Promise<string> => {
+  if (!isTauri()) {
+    const key = `legalbiz-draft:${workspacePath}:${draftName}`
+    localStorage.setItem(key, base64Data)
+    return `browser://drafts/${draftName}`
+  }
+  return invoke<string>('drafting_save_draft', {
+    workspacePath,
+    base64Data,
+    draftName,
+    relatedRecordId: relatedRecordId || null,
+  })
 }
 
 export const listTemplates = async (workspacePath: string): Promise<TemplateListItem[]> => {
@@ -358,15 +378,19 @@ export const detectVariables = async (
       category: '其他',
       variables: [],
       rawResponse: result.content,
+      error: 'AI 返回格式异常，请重试或手动添加变量',
     }
   }
+
+  const variables = Array.isArray(parsed.variables) ? parsed.variables.map(normalizeVariable) : []
 
   return {
     title: typeof parsed.title === 'string' ? parsed.title : '未命名模板',
     description: typeof parsed.description === 'string' ? parsed.description : '',
     category: typeof parsed.category === 'string' ? parsed.category : '其他',
-    variables: Array.isArray(parsed.variables) ? parsed.variables.map(normalizeVariable) : [],
+    variables,
     rawResponse: result.content,
+    ...(variables.length === 0 ? { error: 'AI 返回格式异常，请重试或手动添加变量' } : {}),
   }
 }
 
@@ -688,6 +712,11 @@ export const convertDocumentToTemplate = async (
   const detection = await detectVariables(text, settings)
 
   if (detection.variables.length === 0) {
+    return { templateBase64: docxBase64, metadata: detection }
+  }
+
+  if (detection.error) {
+    // Surface AI parse error; still return what we have so caller can show the warning
     return { templateBase64: docxBase64, metadata: detection }
   }
 

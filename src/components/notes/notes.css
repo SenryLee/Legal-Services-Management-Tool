@@ -1,0 +1,384 @@
+/* Import nothing — use global CSS variables from App.css */
+
+.notes-page {
+  display: grid;
+  grid-template-columns: 240px 320px 1fr;
+  height: calc(100vh - 60px);
+  gap: 0;
+  overflow: hidden;
+}
+
+@media (max-width: 1180px) {
+  .notes-page {
+    grid-template-columns: 220px 1fr;
+  }
+  .notes-editor-panel {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    height: 50vh;
+  }
+}
+
+@media (max-width: 760px) {
+  .notes-page {
+    grid-template-columns: 1fr;
+  }
+  .notes-sidebar, .notes-list {
+    display: none;
+  }
+}
+
+.notes-sidebar {
+  background: linear-gradient(180deg, rgba(255,255,255,0.88), rgba(248,251,255,0.76));
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-right: 1px solid var(--glass-line);
+  padding: 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.notes-sidebar-header {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--glass-muted);
+  padding: 8px 12px 4px;
+}
+
+.notes-folder-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--glass-ink);
+  cursor: pointer;
+  transition: all var(--apple-motion);
+  border: none;
+  background: none;
+  width: 100%;
+  text-align: left;
+}
+
+.notes-folder-item:hover {
+  background: var(--apple-tint);
+}
+
+.notes-folder-item.active {
+  background: rgba(0,113,227,0.12);
+  color: var(--apple-blue);
+  font-weight: 500;
+}
+
+.notes-folder-item .folder-icon {
+  width: 18px;
+  height: 18px;
+  opacity: 0.6;
+  flex-shrink: 0;
+}
+
+.notes-folder-item .folder-badge {
+  margin-left: auto;
+  background: var(--apple-tint);
+  color: var(--apple-blue);
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  font-weight: 500;
+}
+
+.notes-list {
+  background: linear-gradient(180deg, rgba(255,255,255,0.82), rgba(250,252,255,0.74));
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-right: 1px solid var(--glass-line);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.notes-list-header {
+  padding: 16px;
+  border-bottom: 1px solid var(--glass-line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.notes-list-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--glass-ink);
+}
+
+.notes-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--glass-field);
+  border: 1px solid var(--glass-line);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+
+.notes-search input {
+  border: none;
+  background: none;
+  outline: none;
+  font-size: 13px;
+  color: var(--glass-ink);
+  flex: 1;
+  font-family: var(--sans);
+}
+
+.notes-search input::placeholder {
+  color: var(--glass-muted);
+}
+
+.notes-create-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: var(--apple-blue);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--apple-motion);
+  font-family: var(--sans);
+}
+
+.notes-create-btn:hover {
+  background: var(--apple-blue-dark);
+}
+
+.notes-card-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.note-card {
+  padding: 12px;
+  border-radius: 10px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all var(--apple-motion);
+  background: transparent;
+}
+
+.note-card:hover {
+  background: rgba(255,255,255,0.6);
+  border-color: var(--glass-line);
+}
+
+.note-card.selected {
+  background: linear-gradient(145deg, rgba(255,255,255,0.94), rgba(248,251,255,0.82));
+  border-color: var(--glass-line-strong);
+  box-shadow: var(--apple-shadow-sm);
+}
+
+.note-card-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--glass-ink);
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.note-card-preview {
+  font-size: 12px;
+  color: var(--glass-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 6px;
+}
+
+.note-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--glass-soft);
+}
+
+.note-card-tags {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.note-tag {
+  font-size: 10px;
+  background: var(--apple-tint);
+  color: var(--apple-blue);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-weight: 500;
+}
+
+.notes-editor-panel {
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, rgba(255,255,255,0.92), rgba(250,253,255,0.84));
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  overflow: hidden;
+}
+
+.notes-editor-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--glass-line);
+}
+
+.notes-editor-title-input {
+  flex: 1;
+  border: none;
+  background: none;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--glass-ink);
+  outline: none;
+  font-family: var(--sans);
+}
+
+.notes-editor-title-input::placeholder {
+  color: var(--glass-muted);
+}
+
+.notes-editor-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.notes-editor-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  font-size: 12px;
+  color: var(--glass-muted);
+  border-bottom: 1px solid var(--glass-line);
+}
+
+.notes-editor-meta select {
+  background: var(--glass-field);
+  border: 1px solid var(--glass-line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--glass-ink);
+  font-family: var(--sans);
+  outline: none;
+}
+
+.notes-editor-meta input {
+  background: var(--glass-field);
+  border: 1px solid var(--glass-line);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  color: var(--glass-ink);
+  font-family: var(--sans);
+  outline: none;
+  flex: 1;
+}
+
+.notes-editor-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px;
+}
+
+/* Milkdown editor overrides for liquid-glass theme */
+.notes-editor-body .milkdown {
+  min-height: 100%;
+}
+
+.notes-editor-body .ProseMirror {
+  outline: none;
+  min-height: 300px;
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--glass-ink);
+}
+
+.notes-editor-body .ProseMirror h1 { font-size: 24px; font-weight: 700; margin: 16px 0 8px; }
+.notes-editor-body .ProseMirror h2 { font-size: 20px; font-weight: 600; margin: 14px 0 6px; }
+.notes-editor-body .ProseMirror h3 { font-size: 17px; font-weight: 600; margin: 12px 0 4px; }
+.notes-editor-body .ProseMirror p { margin: 4px 0; }
+.notes-editor-body .ProseMirror ul, .notes-editor-body .ProseMirror ol { padding-left: 24px; margin: 4px 0; }
+.notes-editor-body .ProseMirror blockquote { border-left: 3px solid var(--apple-blue); padding-left: 12px; color: var(--glass-soft); margin: 8px 0; }
+.notes-editor-body .ProseMirror code { background: var(--apple-tint); padding: 1px 4px; border-radius: 3px; font-size: 13px; }
+.notes-editor-body .ProseMirror pre { background: rgba(17,24,39,0.04); padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
+.notes-editor-body .ProseMirror table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+.notes-editor-body .ProseMirror th, .notes-editor-body .ProseMirror td { border: 1px solid var(--glass-line); padding: 6px 10px; text-align: left; }
+.notes-editor-body .ProseMirror th { background: rgba(0,113,227,0.06); font-weight: 600; }
+
+/* Empty state */
+.notes-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  gap: 16px;
+  color: var(--glass-muted);
+  text-align: center;
+  padding: 40px;
+}
+
+.notes-empty-icon {
+  width: 80px;
+  height: 80px;
+  opacity: 0.2;
+  color: var(--apple-blue);
+}
+
+.notes-empty h3 {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--glass-ink);
+}
+
+.notes-empty p {
+  font-size: 13px;
+  color: var(--glass-muted);
+  max-width: 300px;
+}
+
+.notes-toolbar-btn {
+  background: none;
+  border: 1px solid var(--glass-line);
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  font-family: var(--sans);
+  color: var(--glass-soft);
+  transition: all var(--apple-motion);
+}
+
+.notes-toolbar-btn:hover {
+  background: var(--apple-tint);
+  color: var(--glass-ink);
+}

@@ -1,0 +1,263 @@
+{
+  "project": {
+    "name": "法律人业务管理系统 Liquid Glass",
+    "path": "/Users/senrylee/Documents/编程/2.成果/codex/projects/法律人业务管理系统/.design/法律人业务管理系统-liquid-glass",
+    "operation": "create",
+    "deviceType": "desktop",
+    "language": "zh-CN",
+    "dashboardMode": true,
+    "replicationMode": null,
+    "sourceUrl": null,
+    "visualSpecExcerpt": null,
+    "styleDefinitionBrief": "法律业务管理系统，Apple Liquid Glass 深色工作台风格。黑蓝底+冰蓝/Cyan 强调色+强毛玻璃效果+白色胶囊主按钮。DM Sans + 系统中文黑体，编辑性/精确/沉稳的语调",
+    "designRead": "dashboard / 律师/法务 / 沉稳专业 / 信息密集 / 避免花哨装饰",
+    "designDials": {
+      "layoutVariance": 3,
+      "motionIntensity": 3,
+      "visualDensity": 4
+    },
+    "styleContinuityAnchors": {
+      "colorSystem": {
+        "primaryColorRole": "brand-500 (#007aff) 用于主操作、选中态",
+        "brandHuePolicy": "library-bound: 使用 Pinguo Apple 色板，暗色主题",
+        "stateColors": "success #34c759, error #ff3b30"
+      },
+      "shapeSystem": {
+        "radius": "全局 1.2rem 圆角，按钮全胶囊形",
+        "borderWidth": "1px 半透明边框",
+        "cardShape": "圆角卡片，边框定义边缘，微弱阴影"
+      },
+      "typographySystem": {
+        "fontFamilies": "DM Sans + 系统中文黑体",
+        "monoFont": "JetBrains Mono",
+        "typeScale": "标题 72-96px/600/-0.04em，正文 14-16px/400/1.55"
+      },
+      "spacingSystem": {
+        "base": "0.24rem",
+        "scale": "4,8,12,16,24,32,48,64,96,128"
+      },
+      "componentLanguage": "胶囊按钮，边框定义卡片，留白承载层次",
+      "surfaceAndDepth": {
+        "cardShadow": "shadow-sm: 0 1px 2px rgba(0,0,0,0.05)",
+        "glassEffect": "backdrop-filter: blur(28px) saturate(1.6)",
+        "overlayShadow": "shadow-2xl: 0 24px 64px rgba(0,0,0,0.12)"
+      },
+      "imageryAndIconography": "SVG 图标，currentColor 着色",
+      "interactionTone": "cubic-bezier(0.32,0.72,0,1) 缓动，150ms/250ms/350ms"
+    },
+    "specsConstraints": null,
+    "sharedProjectShellContract": {
+      "navigationShell": "左侧深色玻璃侧边栏 260px，顶部导航栏，品牌 Logo + 导航项列表 + 工作区管理",
+      "primaryColorSystem": "brand-500 #007aff 为主色，暗色主题使用 brand-400 #2e8dff",
+      "typographySystem": "DM Sans 为主要字体，中文系统黑体为后备，JetBrains Mono 用于数据/代码",
+      "radiusScale": "基础 1.2rem，按钮全胶囊(9999px)，输入框 12px",
+      "surfaceDepthModel": "卡片优先使用边框+微弱阴影，毛玻璃效果用于导航/浮层",
+      "ctaStyle": "主操作白色胶囊按钮，次级半透明玻璃按钮",
+      "alignmentRules": "左对齐为主，表单标签左对齐，操作按钮右对齐"
+    },
+    "generationTree": {
+      "root": {
+        "nodeId": "gen-project-shell",
+        "kind": "project-shell",
+        "pageIds": ["page-dashboard", "page-inbox", "page-drafting", "page-clients", "page-litigation", "page-settings"],
+        "output": "partials/project-shell.html",
+        "sharedRegions": ["sidebar", "topbar"],
+        "privateRegions": [],
+        "mutableSlots": ["activeNavItem", "pageTitle", "pageSubtitle"],
+        "status": "planned",
+        "children": [
+          {
+            "nodeId": "gen-page-dashboard",
+            "kind": "page-leaf",
+            "pageIds": ["page-dashboard"],
+            "output": "pages/dashboard.html",
+            "sharedRegions": [],
+            "privateRegions": ["工作台内容：指标卡片、日历概览、最近记录、快捷操作"],
+            "mutableSlots": ["activeNavItem", "pageTitle", "pageSubtitle"],
+            "status": "planned",
+            "children": []
+          },
+          {
+            "nodeId": "gen-page-inbox",
+            "kind": "page-leaf",
+            "pageIds": ["page-inbox"],
+            "output": "pages/inbox.html",
+            "sharedRegions": [],
+            "privateRegions": ["收件箱内容：文件上传区、处理流水线、分类结果、操作按钮"],
+            "mutableSlots": ["activeNavItem", "pageTitle", "pageSubtitle"],
+            "status": "planned",
+            "children": []
+          },
+          {
+            "nodeId": "gen-page-drafting",
+            "kind": "page-leaf",
+            "pageIds": ["page-drafting"],
+            "output": "pages/drafting.html",
+            "sharedRegions": [],
+            "privateRegions": ["文书起草内容：模式切换、模板库/自由起草界面、AI对话区、导出操作"],
+            "mutableSlots": ["activeNavItem", "pageTitle", "pageSubtitle"],
+            "status": "planned",
+            "children": []
+          },
+          {
+            "nodeId": "gen-page-clients",
+            "kind": "page-leaf",
+            "pageIds": ["page-clients"],
+            "output": "pages/clients.html",
+            "sharedRegions": [],
+            "privateRegions": ["客户管理内容：搜索筛选栏、客户列表表格、操作按钮"],
+            "mutableSlots": ["activeNavItem", "pageTitle", "pageSubtitle"],
+            "status": "planned",
+            "children": []
+          },
+          {
+            "nodeId": "gen-page-litigation",
+            "kind": "page-leaf",
+            "pageIds": ["page-litigation"],
+            "output": "pages/litigation.html",
+            "sharedRegions": [],
+            "privateRegions": ["诉讼管理内容：案件列表、筛选条件、状态追踪、操作按钮"],
+            "mutableSlots": ["activeNavItem", "pageTitle", "pageSubtitle"],
+            "status": "planned",
+            "children": []
+          },
+          {
+            "nodeId": "gen-page-settings",
+            "kind": "page-leaf",
+            "pageIds": ["page-settings"],
+            "output": "pages/settings.html",
+            "sharedRegions": [],
+            "privateRegions": ["设置内容：AI设置、通用设置、字段设置、关于"],
+            "mutableSlots": ["activeNavItem", "pageTitle", "pageSubtitle"],
+            "status": "planned",
+            "children": []
+          }
+        ]
+      }
+    }
+  },
+  "designSource": {
+    "operatingMode": "library-bound",
+    "libraryIdentity": {
+      "name": "苹果",
+      "id": "dl_builtin_apple",
+      "version": null,
+      "scope": "built-in-global",
+      "path": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple",
+      "versionSource": null
+    },
+    "styleConstraints": {
+      "radiusMax": 20,
+      "spacingBase": 4,
+      "fontSizeBody": 14,
+      "controlHeightDefault": 44
+    },
+    "iconAssets": {
+      "source": "assets/icons",
+      "projectIconDir": "assets/icons/dl_builtin_apple",
+      "libraryKey": "dl_builtin_apple",
+      "renderMethod": "css-mask",
+      "pathTemplate": "../assets/icons/dl_builtin_apple/{name}.svg",
+      "availableNames": ["arrow-down", "arrow-left", "arrow-right", "arrow-up", "box", "check", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "chevrons-down-up", "chevrons-up-down", "circle-alert", "circle-check", "circle-minus", "circle-pause", "circle-play", "circle-plus", "circle-question-mark", "external-link", "file", "folder-open", "folder", "funnel", "grip", "heart", "house", "mail", "map-pin", "message-circle-more", "mouse-pointer-click", "pen-line", "send-horizontal", "star", "tag", "thumbs-down", "thumbs-up", "trash-2", "triangle-alert", "user"],
+      "totalCount": 40,
+      "coloringRule": "currentColor by default; override with Library token when needed"
+    },
+    "themeMode": "dark",
+    "productContext": "app — B2B legal practice management platform",
+    "forbiddenInventedComponents": [],
+    "allowedComponents": null
+  },
+  "pages": [
+    {
+      "nodeId": "page-dashboard",
+      "title": "工作台",
+      "htmlSrc": "pages/dashboard.html",
+      "pageIndex": 1,
+      "pageType": "information-dense",
+      "visualNorthStar": "深色玻璃工作台，指标卡片+日历+最近记录，毛玻璃导航与卡片层次",
+      "compositionPattern": "dashboard-layout",
+      "continuityAnchors": ["shared sidebar", "shared topbar"],
+      "componentPlan": [
+        { "slug": "card", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/card.json" },
+        { "slug": "button", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/button.json" },
+        { "slug": "navigation", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/navigation.json" }
+      ]
+    },
+    {
+      "nodeId": "page-inbox",
+      "title": "智能收件箱",
+      "htmlSrc": "pages/inbox.html",
+      "pageIndex": 2,
+      "pageType": "task-driven",
+      "visualNorthStar": "文件上传+AI处理流水线展示，玻璃卡片承载处理步骤",
+      "compositionPattern": "split-panel",
+      "continuityAnchors": ["shared sidebar", "shared topbar"],
+      "componentPlan": [
+        { "slug": "card", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/card.json" },
+        { "slug": "button", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/button.json" },
+        { "slug": "input", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/input.json" }
+      ]
+    },
+    {
+      "nodeId": "page-drafting",
+      "title": "文书起草",
+      "htmlSrc": "pages/drafting.html",
+      "pageIndex": 3,
+      "pageType": "task-driven",
+      "visualNorthStar": "双模式起草界面，分段控件切换模板/自由起草，玻璃输入区域+AI对话",
+      "compositionPattern": "split-panel",
+      "continuityAnchors": ["shared sidebar", "shared topbar"],
+      "componentPlan": [
+        { "slug": "card", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/card.json" },
+        { "slug": "button", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/button.json" },
+        { "slug": "input", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/input.json" }
+      ]
+    },
+    {
+      "nodeId": "page-clients",
+      "title": "客户管理",
+      "htmlSrc": "pages/clients.html",
+      "pageIndex": 4,
+      "pageType": "information-dense",
+      "visualNorthStar": "客户列表+搜索筛选+详情侧边栏，玻璃表格样式",
+      "compositionPattern": "list-detail",
+      "continuityAnchors": ["shared sidebar", "shared topbar"],
+      "componentPlan": [
+        { "slug": "card", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/card.json" },
+        { "slug": "button", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/button.json" },
+        { "slug": "input", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/input.json" }
+      ]
+    },
+    {
+      "nodeId": "page-litigation",
+      "title": "诉讼管理",
+      "htmlSrc": "pages/litigation.html",
+      "pageIndex": 5,
+      "pageType": "information-dense",
+      "visualNorthStar": "案件列表+状态标签+进度追踪，玻璃卡片承载案件信息",
+      "compositionPattern": "list-detail",
+      "continuityAnchors": ["shared sidebar", "shared topbar"],
+      "componentPlan": [
+        { "slug": "card", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/card.json" },
+        { "slug": "button", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/button.json" },
+        { "slug": "comparison-table", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/comparison-table.json" }
+      ]
+    },
+    {
+      "nodeId": "page-settings",
+      "title": "设置",
+      "htmlSrc": "pages/settings.html",
+      "pageIndex": 6,
+      "pageType": "task-driven",
+      "visualNorthStar": "设置面板，Tab切换AI/通用/字段/关于，玻璃表单样式",
+      "compositionPattern": "settings-layout",
+      "continuityAnchors": ["shared sidebar", "shared topbar"],
+      "componentPlan": [
+        { "slug": "card", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/card.json" },
+        { "slug": "button", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/button.json" },
+        { "slug": "input", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/input.json" },
+        { "slug": "navigation", "contractKind": "legacy-json", "contractFile": "/Users/senrylee/.trae-cn/design_libraries/dl_builtin_apple/components/navigation.json" }
+      ]
+    }
+  ]
+}

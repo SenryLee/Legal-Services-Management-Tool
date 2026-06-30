@@ -31,9 +31,11 @@ import {
   readDocxBase64,
   readTemplateMetadata,
   saveDocx,
+  saveDraft,
   saveTemplate,
   syncTemplates,
   templateSupportsPlaceholder,
+  updateTemplateMetadata,
 } from '../storage/drafting'
 import {
   buildFreeDraftMessages,
@@ -106,6 +108,8 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
   const [editDescription, setEditDescription] = useState('')
   const [editCategory, setEditCategory] = useState('')
   const [templateBase64, setTemplateBase64] = useState('')
+  const [editingTemplateId, setEditingTemplateId] = useState('')
+  const [selectedRecordId, setSelectedRecordId] = useState('')
 
   const aiReady = isAiReady(aiSettings)
   const defaultTemplateId = snapshot.config.drafting?.defaultFreeTemplateId ?? ''
@@ -136,6 +140,74 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
       .then(setTemplateDir)
       .catch(() => setTemplateDir(''))
   }, [snapshot.workspacePath])
+
+  // B2d: Autofill template values from a selected record
+  const autofillFromRecord = useCallback((recordId: string) => {
+    if (!recordId || !activeTemplateMeta) return
+    const record = snapshot.records.find((r) => r.id === recordId)
+    if (!record) return
+
+    const recordFields: Record<string, string> = {}
+    // Flatten record.fields into string values
+    for (const [key, val] of Object.entries(record.fields)) {
+      if (val != null && val !== '') {
+        recordFields[key] = String(val)
+      }
+    }
+    // Also add common derived fields
+    if (record.title) recordFields['title'] = record.title
+    if (record.date) recordFields['date'] = record.date
+
+    // Match template variables against record fields
+    const matched: Record<string, string> = {}
+    for (const variable of activeTemplateMeta.variables) {
+      // 1. Direct placeholder match
+      if (recordFields[variable.placeholder]) {
+        matched[variable.placeholder] = recordFields[variable.placeholder]
+        continue
+      }
+      // 2. Label-based fuzzy match
+      const label = variable.label.toLowerCase()
+      for (const [key, val] of Object.entries(recordFields)) {
+        const keyLower = key.toLowerCase()
+        if (
+          label.includes(keyLower) ||
+          keyLower.includes(label) ||
+          (label.includes('当事人') && (keyLower.includes('name') || keyLower.includes('client') || keyLower.includes('party'))) ||
+          (label.includes('案号') && (keyLower.includes('case') || keyLower.includes('number') || keyLower.includes('no'))) ||
+          (label.includes('日期') && (keyLower.includes('date') || keyLower.includes('time'))) ||
+          (label.includes('金额') && (keyLower.includes('amount') || keyLower.includes('money') || keyLower.includes('fee'))) ||
+          (label.includes('法院') && (keyLower.includes('court'))) ||
+          (label.includes('原告') && (keyLower.includes('plaintiff'))) ||
+          (label.includes('被告') && (keyLower.includes('defendant')))
+        ) {
+          matched[variable.placeholder] = val
+          break
+        }
+      }
+      // 3. Direct field key match via key name in record (e.g. client_name field)
+      if (!matched[variable.placeholder]) {
+        for (const [key, val] of Object.entries(recordFields)) {
+          if (variable.placeholder.toLowerCase().includes(key.toLowerCase()) ||
+              key.toLowerCase().includes(variable.placeholder.toLowerCase())) {
+            matched[variable.placeholder] = val
+            break
+          }
+        }
+      }
+    }
+
+    if (Object.keys(matched).length > 0) {
+      setTemplateValues((current) => ({ ...current, ...matched }))
+    }
+  }, [activeTemplateMeta, snapshot.records])
+
+  // B2d: Trigger autofill when a record is selected
+  useEffect(() => {
+    if (selectedRecordId && activeTemplateMeta) {
+      autofillFromRecord(selectedRecordId)
+    }
+  }, [selectedRecordId, activeTemplateMeta, autofillFromRecord])
 
   const missingTemplateVariables = useMemo(() => {
     if (!activeTemplateMeta) return []
@@ -178,6 +250,16 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
     const docBase64 = await draftDocument(activeTemplateBase64, values)
     setTemplateDocBase64(docBase64)
     setNotice('模板文书已生成，可保存为 .docx。')
+
+    // B2c: Best-effort save to drafts directory
+    try {
+      const draftName = activeTemplate?.title || '模板文书'
+      const recordId = selectedRecordId || undefined
+      await saveDraft(snapshot.workspacePath, docBase64, draftName, recordId)
+      setNotice('文书已保存至草稿箱')
+    } catch {
+      // Best-effort: don't block the main flow
+    }
   }
 
   const askAiForTemplateValues = async () => {
@@ -265,6 +347,7 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
   }
 
   const saveGeneratedDocx = async (base64: string, defaultName: string) => {
+    try {
     const { save } = await import('@tauri-apps/plugin-dialog')
     const filePath = await save({
       defaultPath: `${defaultName || '法律文书'}_${todayLabel()}.docx`,
@@ -273,6 +356,10 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
     if (!filePath) return
     await saveDocx(filePath, base64)
     setStatus(`文书已保存：${filePath}`)
+    } catch (e) {
+      console.error('保存失败:', e);
+      alert('保存文件失败，请重试');
+    }
   }
 
   const exportFreeDraft = async () => {
@@ -335,6 +422,10 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
       setEditCategory(result.metadata.category)
       setEditVariables([...result.metadata.variables])
       setTplSubView('review')
+      // B2a: Surface AI detection errors to the user
+      if (result.metadata.error) {
+        setNotice(result.metadata.error)
+      }
     } catch (error) {
       setNotice(`模板转换失败：${friendlyError(error)}`)
     } finally {
@@ -398,8 +489,8 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
     if (!templateBase64) return
     setLoading(true)
     try {
-      await saveTemplate(snapshot.workspacePath, templateBase64, {
-        id: '',
+      const metadata: TemplateMetadata = {
+        id: editingTemplateId || '',
         title: editTitle || sourceFileName || '未命名模板',
         description: editDescription,
         variables: editVariables,
@@ -408,7 +499,16 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
         category: editCategory || undefined,
         status: 'ready',
         supportsFreeDraft: editVariables.some((item) => item.placeholder === 'draft_body'),
-      })
+      }
+
+      if (editingTemplateId) {
+        // Update existing template metadata
+        await updateTemplateMetadata(snapshot.workspacePath, metadata)
+      } else {
+        // Create new template
+        await saveTemplate(snapshot.workspacePath, templateBase64, metadata)
+      }
+
       await refreshTemplates()
       setTplSubView('list')
       setEditVariables([])
@@ -416,6 +516,7 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
       setEditDescription('')
       setEditCategory('')
       setTemplateBase64('')
+      setEditingTemplateId('')
       setNotice('模板已保存。')
     } catch (error) {
       setNotice(`模板保存失败：${friendlyError(error)}`)
@@ -537,6 +638,32 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
                 onChange={(event) => setTemplateInput(event.target.value)}
                 placeholder="粘贴当事人、事实、日期、金额等信息，AI 会按模板变量提取。"
               />
+              {snapshot.records.length > 0 && (
+                <div className="drafting-actions" style={{ justifyContent: 'flex-start', gap: 8 }}>
+                  <span style={{ fontSize: 12, color: 'var(--glass-muted)' }}>从案件记录填充：</span>
+                  <select
+                    value={selectedRecordId}
+                    onChange={(e) => {
+                      const id = e.target.value
+                      setSelectedRecordId(id)
+                      if (id) autofillFromRecord(id)
+                    }}
+                    style={{ flex: 1, maxWidth: 300 }}
+                  >
+                    <option value="">不自动填充</option>
+                    {snapshot.records.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.id} - {r.title}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedRecordId && (
+                    <button type="button" className="icon-btn" onClick={() => setSelectedRecordId('')} title="取消关联">
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
               <div className="drafting-actions">
                 <button type="button" onClick={askAiForTemplateValues} disabled={loading || !activeTemplateMeta || activeTemplate?.status === 'needs_conversion'}>
                   {loading ? <Loader2 size={15} className="spinning" /> : <WandSparkles size={15} />}

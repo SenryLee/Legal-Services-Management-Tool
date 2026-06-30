@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Read;
 use std::path::PathBuf;
-use std::process::Command;
 
 type AppResult<T> = Result<T, String>;
 
@@ -237,19 +237,23 @@ fn variable_type(placeholder: &str) -> String {
 }
 
 fn placeholders_from_docx(path: &PathBuf) -> Vec<String> {
-    let output = Command::new("unzip")
-        .arg("-p")
-        .arg(path)
-        .arg("word/document.xml")
-        .output();
-    let Ok(output) = output else {
-        return Vec::new();
+    let file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(_) => return Vec::new(),
     };
-    if !output.status.success() {
+    let mut archive = match zip::ZipArchive::new(file) {
+        Ok(a) => a,
+        Err(_) => return Vec::new(),
+    };
+    let mut doc_xml = match archive.by_name("word/document.xml") {
+        Ok(f) => f,
+        Err(_) => return Vec::new(),
+    };
+    let mut content = String::new();
+    if doc_xml.read_to_string(&mut content).is_err() {
         return Vec::new();
     }
-    let xml = String::from_utf8_lossy(&output.stdout);
-    placeholders_from_text(&strip_xml_tags(&xml))
+    placeholders_from_text(&strip_xml_tags(&content))
 }
 
 fn metadata_for_new_docx(path: &PathBuf, id: String) -> TemplateMetadata {
@@ -602,6 +606,49 @@ pub fn drafting_update_metadata(
         status: status_for_metadata(&metadata),
         supports_free_draft: supports_free_draft(&metadata.variables),
     })
+}
+
+/// Save a generated draft .docx to the drafts directory.
+/// If related_record_id is provided and the matter directory exists, save to
+/// matters/{year}/{record_id}/drafts/; otherwise save to a global drafts/ dir.
+#[tauri::command]
+pub fn drafting_save_draft(
+    workspace_path: String,
+    base64_data: String,
+    draft_name: String,
+    related_record_id: Option<String>,
+) -> AppResult<String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&base64_data)
+        .map_err(|e| format!("base64 解码失败：{}", e))?;
+
+    let root = crate::normalize_workspace_path_public(&workspace_path)?;
+    let date_label = chrono::Local::now().format("%Y%m%d").to_string();
+    let file_name = format!("{}-{}.docx", draft_name, date_label);
+
+    let target_dir = if let Some(ref record_id) = related_record_id {
+        let year = &date_label[..4];
+        let matter_dir = root.join("matters").join(year).join(record_id);
+        if matter_dir.exists() {
+            matter_dir.join("drafts")
+        } else {
+            root.join("drafts")
+        }
+    } else {
+        root.join("drafts")
+    };
+
+    fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
+    let target_path = target_dir.join(&file_name);
+    fs::write(&target_path, bytes).map_err(|e| e.to_string())?;
+
+    let relative = target_path
+        .strip_prefix(&root)
+        .unwrap_or(&target_path)
+        .to_string_lossy()
+        .to_string();
+    Ok(relative)
 }
 
 #[cfg(test)]

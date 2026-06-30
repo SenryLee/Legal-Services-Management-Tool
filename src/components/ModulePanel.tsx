@@ -57,6 +57,7 @@ export default function ModulePanel({
   const [editingRecord, setEditingRecord] = useState<RecordSummary | null>(null)
   const [attachmentRecord, setAttachmentRecord] = useState<RecordSummary | null>(null)
   const [organizerRecord, setOrganizerRecord] = useState<RecordSummary | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   const relationIndex = useMemo(() => buildRelationIndex(allRecords), [allRecords])
   const ledgerFields = definition.fields.filter((field) => field.ledger).slice(0, 8)
@@ -72,6 +73,29 @@ export default function ModulePanel({
 
   const handleSave = async () => {
     try {
+      // Validate required fields
+      const errors: Record<string, string> = {}
+      for (const field of definition.fields) {
+        if (field.required) {
+          const val = form[field.key]
+          if (val === undefined || val === null || (typeof val === 'string' && val.trim() === '')) {
+            errors[field.key] = '此字段为必填'
+          }
+        }
+      }
+      if (Object.keys(errors).length > 0) {
+        setFieldErrors(errors)
+        setStatus('请填写所有必填字段（标有 * 的字段）。')
+        return
+      }
+      // Safety check: form.title must be non-empty for modules that use title
+      const titleVal = hasTitleField ? String(form.title ?? '').trim() : 'ok'
+      if (hasTitleField && !titleVal) {
+        setStatus('标题不能为空，请填写标题字段。')
+        return
+      }
+
+      setFieldErrors({})
       const fieldsForSave = { ...form }
       if (!hasTitleField) delete fieldsForSave.title
       const next = editingRecord
@@ -302,7 +326,7 @@ export default function ModulePanel({
                       >
                         <Paperclip size={13} />
                       </button>
-                      {moduleKey === 'litigation' ? (
+                      {(moduleKey === 'litigation' || moduleKey === 'non_litigation') ? (
                         <button
                           type="button"
                           className="icon-btn"
@@ -366,11 +390,15 @@ export default function ModulePanel({
         <DynamicForm
           fields={definition.fields}
           value={form}
-          onChange={setForm}
+          onChange={(next) => {
+            setFieldErrors({})
+            setForm(next)
+          }}
           moduleKey={moduleKey}
           relationIndex={relationIndex}
           onFieldCommit={handleRelationCommit}
           onOpenReference={onOpenReference}
+          fieldErrors={fieldErrors}
         />
         <label className="field full">
           Markdown 正文

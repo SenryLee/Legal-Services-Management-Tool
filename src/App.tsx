@@ -32,7 +32,7 @@ import NavButton from './components/NavButton'
 import Onboarding from './components/Onboarding'
 import Dashboard from './components/Dashboard'
 import InboxPanel from './components/InboxPanel'
-import NoteListPanel from './components/NoteListPanel'
+import { NotesPage } from './components/notes/NotesPage'
 import ModulePanel from './components/ModulePanel'
 import SettingsPage from './components/settings/SettingsPage'
 import DocumentDrafter from './components/DocumentDrafter'
@@ -482,11 +482,10 @@ function App() {
             onNavigate={setActive}
           />
         ) : active === 'notes' ? (
-          <NoteListPanel
-            workspacePath={snapshot?.workspacePath ?? workspacePath}
-            records={records}
+          <NotesPage
             aiSettings={aiSettings}
-            setStatus={setStatus}
+            workspacePath={snapshot?.workspacePath ?? workspacePath}
+            allRecords={records}
           />
         ) : active === 'drafting' && snapshot ? (
           <DocumentDrafter

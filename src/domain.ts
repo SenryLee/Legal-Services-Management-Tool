@@ -26,7 +26,7 @@ export interface FieldDefinition {
   key: string
   label: string
   type: FieldType
-  required: boolean
+  required?: boolean
   builtIn: boolean
   ledger: boolean
   filterable: boolean

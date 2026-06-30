@@ -6,6 +6,12 @@ use tauri::Manager;
 
 type AppResult<T> = Result<T, String>;
 
+const KEYCHAIN_SERVICE: &str = "com.legalbiz.ai";
+
+fn keychain_username(provider: &str) -> String {
+    format!("provider-{}", provider)
+}
+
 pub const DEFAULT_SYSTEM_PROMPT: &str = r#"你是法律业务管理系统的字段抽取助手。用户会给你一段中文文本（合同、邮件、起诉状、咨询记录、备忘等）。请按照下方"字段定义"，从原文中精确抽取每个字段的值。
 
 规则：
@@ -39,11 +45,41 @@ pub struct AiSettings {
     pub enabled: bool,
 }
 
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolDefinition {
+    pub name: String,
+    pub description: String,
+    pub parameters: serde_json::Value,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: serde_json::Value,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolResult {
+    pub tool_call_id: String,
+    pub content: String,
+    pub error: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<Vec<ToolCall>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -69,10 +105,41 @@ pub fn load_ai_settings(app: tauri::AppHandle) -> AiSettings {
     if !path.exists() {
         return AiSettings::default();
     }
-    match fs::read_to_string(&path) {
-        Ok(raw) => serde_json::from_str(&raw).unwrap_or_default(),
-        Err(_) => AiSettings::default(),
+    let raw = match fs::read_to_string(&path) {
+        Ok(r) => r,
+        Err(_) => return AiSettings::default(),
+    };
+    let mut settings: AiSettings = serde_json::from_str(&raw).unwrap_or_default();
+
+    // Retrieve API key from OS keychain
+    let username = keychain_username(&settings.provider);
+    match keyring::Entry::new(KEYCHAIN_SERVICE, &username) {
+        Ok(entry) => match entry.get_password() {
+            Ok(key) => {
+                settings.api_key = key;
+            }
+            Err(_) => {
+                // Key not found in keychain — check for migration from plaintext
+                if !settings.api_key.is_empty() {
+                    // Migrate: plaintext key exists in JSON, move to keychain
+                    let _ = entry.set_password(&settings.api_key);
+                    settings.api_key = String::new();
+                    // Save the JSON without the key
+                    let cleaned = serde_json::to_string_pretty(&settings).unwrap_or_default();
+                    let _ = fs::write(&path, cleaned);
+                }
+            }
+        },
+        Err(e) => {
+            // Keychain unavailable (e.g. headless Linux) — fall back to file-based storage
+            eprintln!(
+                "Warning: OS keychain unavailable ({}), falling back to file-based API key storage.",
+                e
+            );
+        },
     }
+
+    settings
 }
 
 #[tauri::command]
@@ -81,7 +148,43 @@ pub fn save_ai_settings(app: tauri::AppHandle, settings: AiSettings) -> AppResul
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    let raw = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
+
+    // Store API key in OS keychain; only strip from disk if keychain write succeeded.
+    let username = keychain_username(&settings.provider);
+    let keychain_result = keyring::Entry::new(KEYCHAIN_SERVICE, &username);
+    let mut keychain_ok = false;
+    match keychain_result {
+        Ok(entry) => {
+            if settings.api_key.is_empty() {
+                let _ = entry.delete_credential();
+                keychain_ok = true;
+            } else {
+                match entry.set_password(&settings.api_key) {
+                    Ok(()) => {
+                        keychain_ok = true;
+                    }
+                    Err(e) => {
+                        eprintln!("Warning: Failed to store API key in keychain ({}), keeping key in local file as fallback.", e);
+                    }
+                }
+            }
+        }
+        Err(e) => {
+            eprintln!(
+                "Warning: OS keychain unavailable ({}), falling back to file-based API key storage.",
+                e
+            );
+        }
+    }
+
+    // Write settings to disk; only strip api_key if keychain write succeeded.
+    let mut disk_settings = settings.clone();
+    if !keychain_ok {
+        disk_settings.api_key = settings.api_key.clone();
+    } else {
+        disk_settings.api_key = String::new();
+    }
+    let raw = serde_json::to_string_pretty(&disk_settings).map_err(|e| e.to_string())?;
     fs::write(&path, raw).map_err(|e| e.to_string())
 }
 
@@ -160,10 +263,16 @@ pub async fn ai_test(settings: AiSettings) -> AppResult<ChatResult> {
         ChatMessage {
             role: "system".into(),
             content: "你是连通性测试助手，只能回复要求的内容。".into(),
+            tool_calls: None,
+            tool_call_id: None,
+            name: None,
         },
         ChatMessage {
             role: "user".into(),
             content: "请只回复两个汉字：连通".into(),
+            tool_calls: None,
+            tool_call_id: None,
+            name: None,
         },
     ];
     ai_chat(settings, messages).await
@@ -347,3 +456,460 @@ fn truncate(text: &str, max: usize) -> String {
     s.push('…');
     s
 }
+
+// ---------------------------------------------------------------------------
+// Agent Chat — Tool Calling + Structured Output
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentChatResult {
+    pub content: Option<String>,
+    pub tool_calls: Vec<ToolCall>,
+    pub provider: String,
+    pub model: String,
+    pub latency_ms: u64,
+    pub finish_reason: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ResponseFormat {
+    pub format_type: String,
+    pub json_schema: Option<serde_json::Value>,
+}
+
+/// Chat with tools support. Accepts messages + tool definitions + optional tool_choice.
+#[tauri::command]
+pub async fn ai_agent_chat(
+    settings: AiSettings,
+    messages: Vec<ChatMessage>,
+    tools: Vec<ToolDefinition>,
+    tool_choice: Option<String>,
+) -> AppResult<AgentChatResult> {
+    let conv_messages: Vec<serde_json::Value> = messages
+        .iter()
+        .map(|m| {
+            let mut msg = serde_json::json!({
+                "role": m.role,
+                "content": m.content,
+            });
+            if let Some(ref tc) = m.tool_calls {
+                // Serialize tool_calls in OpenAI format
+                let oai_tool_calls: Vec<serde_json::Value> = tc
+                    .iter()
+                    .map(|t| {
+                        serde_json::json!({
+                            "id": t.id,
+                            "type": "function",
+                            "function": {
+                                "name": t.name,
+                                "arguments": serde_json::to_string(&t.arguments).unwrap_or_default(),
+                            }
+                        })
+                    })
+                    .collect();
+                msg["tool_calls"] = serde_json::json!(oai_tool_calls);
+            }
+            if let Some(ref tci) = m.tool_call_id {
+                msg["tool_call_id"] = serde_json::json!(tci);
+            }
+            if let Some(ref nm) = m.name {
+                msg["name"] = serde_json::json!(nm);
+            }
+            msg
+        })
+        .collect();
+
+    call_llm_with_tools(settings, &conv_messages, &tools, tool_choice).await
+}
+
+/// Internal: dispatch to provider-specific tool-calling implementations.
+pub(crate) async fn call_llm_with_tools(
+    settings: AiSettings,
+    messages: &[serde_json::Value],
+    tools: &[ToolDefinition],
+    tool_choice: Option<String>,
+) -> AppResult<AgentChatResult> {
+    let provider = if settings.provider.is_empty() {
+        "openai".to_string()
+    } else {
+        settings.provider.clone()
+    };
+    let base_url = if settings.base_url.trim().is_empty() {
+        default_base_url(&provider).to_string()
+    } else {
+        settings.base_url.trim().trim_end_matches('/').to_string()
+    };
+    let model = if settings.model.trim().is_empty() {
+        default_model(&provider).to_string()
+    } else {
+        settings.model.trim().to_string()
+    };
+    let api_key = settings.api_key.trim().to_string();
+    if api_key.is_empty() {
+        return Err("尚未配置 API Key（去设置 → AI 配置）".into());
+    }
+
+    let timeout = settings.timeout_seconds.unwrap_or(120).clamp(5, 600) as u64;
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(timeout))
+        .build()
+        .map_err(|e| format!("HTTP 客户端初始化失败：{}", e))?;
+
+    let started = Instant::now();
+    let result = match provider.as_str() {
+        "anthropic" | "claude" => {
+            call_anthropic_with_tools(
+                &client, &base_url, &api_key, &model, messages, tools, tool_choice,
+                settings.temperature, settings.max_tokens,
+            )
+            .await?
+        }
+        _ => {
+            call_openai_with_tools(
+                &client, &base_url, &api_key, &model, messages, tools, tool_choice,
+                settings.temperature, settings.max_tokens,
+            )
+            .await?
+        }
+    };
+    let latency_ms = started.elapsed().as_millis() as u64;
+    Ok(AgentChatResult {
+        content: result.content,
+        tool_calls: result.tool_calls,
+        provider,
+        model,
+        latency_ms,
+        finish_reason: result.finish_reason,
+    })
+}
+
+/// OpenAI-compatible chat with tools support.
+async fn call_openai_with_tools(
+    client: &reqwest::Client,
+    base_url: &str,
+    api_key: &str,
+    model: &str,
+    messages: &[serde_json::Value],
+    tools: &[ToolDefinition],
+    tool_choice: Option<String>,
+    temperature: Option<f32>,
+    max_tokens: Option<u32>,
+) -> AppResult<AgentChatResult> {
+    let openai_tools: Vec<serde_json::Value> = tools
+        .iter()
+        .map(|t| {
+            serde_json::json!({
+                "type": "function",
+                "function": {
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.parameters,
+                }
+            })
+        })
+        .collect();
+
+    let mut body = serde_json::json!({
+        "model": model,
+        "messages": messages,
+        "stream": false,
+    });
+
+    if let Some(temp) = temperature {
+        body["temperature"] = serde_json::json!(temp);
+    }
+    if let Some(mt) = max_tokens {
+        body["max_tokens"] = serde_json::json!(mt);
+    }
+    if !tools.is_empty() {
+        body["tools"] = serde_json::json!(openai_tools);
+    }
+    match tool_choice.as_deref() {
+        Some("none") => {
+            body["tool_choice"] = serde_json::json!("none");
+        }
+        Some("required") => {
+            body["tool_choice"] = serde_json::json!("required");
+        }
+        Some("auto") | None if !tools.is_empty() => {
+            body["tool_choice"] = serde_json::json!("auto");
+        }
+        Some(name) => {
+            body["tool_choice"] = serde_json::json!({
+                "type": "function",
+                "function": {"name": name}
+            });
+        }
+        _ => {}
+    }
+
+    let url = format!("{}/chat/completions", base_url);
+    let resp = client
+        .post(&url)
+        .bearer_auth(api_key)
+        .header("Content-Type", "application/json")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("请求失败：{}", e))?;
+    let status = resp.status();
+    let text = resp
+        .text()
+        .await
+        .map_err(|e| format!("响应读取失败：{}", e))?;
+    if !status.is_success() {
+        return Err(format!("HTTP {} - {}", status, truncate(&text, 600)));
+    }
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
+        format!(
+            "响应不是合法 JSON：{}\n原始响应：{}",
+            e,
+            truncate(&text, 400)
+        )
+    })?;
+    if let Some(err) = value.get("error") {
+        return Err(format!("接口错误：{}", err));
+    }
+
+    let choice = value
+        .pointer("/choices/0")
+        .ok_or_else(|| format!("响应缺少 choices[0]：{}", truncate(&text, 600)))?;
+    let message = choice
+        .get("message")
+        .ok_or_else(|| format!("响应缺少 choices[0].message：{}", truncate(&text, 600)))?;
+    let finish_reason = choice["finish_reason"]
+        .as_str()
+        .unwrap_or("stop")
+        .to_string();
+
+    let content = message["content"].as_str().map(String::from);
+
+    let mut tool_calls = Vec::new();
+    if let Some(tc_array) = message["tool_calls"].as_array() {
+        for tc in tc_array {
+            let args_str = tc["function"]["arguments"]
+                .as_str()
+                .unwrap_or("{}");
+            let arguments: serde_json::Value =
+                serde_json::from_str(args_str).unwrap_or(serde_json::Value::Null);
+            tool_calls.push(ToolCall {
+                id: tc["id"].as_str().unwrap_or("").to_string(),
+                name: tc["function"]["name"].as_str().unwrap_or("").to_string(),
+                arguments,
+            });
+        }
+    }
+
+    Ok(AgentChatResult {
+        content,
+        tool_calls,
+        provider: String::new(),
+        model: model.to_string(),
+        latency_ms: 0,
+        finish_reason,
+    })
+}
+
+/// Anthropic messages API with tools support.
+async fn call_anthropic_with_tools(
+    client: &reqwest::Client,
+    base_url: &str,
+    api_key: &str,
+    model: &str,
+    messages: &[serde_json::Value],
+    tools: &[ToolDefinition],
+    tool_choice: Option<String>,
+    temperature: Option<f32>,
+    max_tokens: Option<u32>,
+) -> AppResult<AgentChatResult> {
+    // Separate system messages from conversation
+    let mut system_text: Option<String> = None;
+    let mut anthropic_messages: Vec<serde_json::Value> = Vec::new();
+    for m in messages {
+        let role = m["role"].as_str().unwrap_or("user");
+        if role == "system" {
+            let content = m["content"].as_str().unwrap_or("");
+            system_text = Some(match system_text {
+                Some(prev) => format!("{}\n\n{}", prev, content),
+                None => content.to_string(),
+            });
+        } else if role == "tool" {
+            // Anthropic expects tool results as user messages with tool_result content blocks
+            let tool_call_id = m["tool_call_id"].as_str().unwrap_or("");
+            let content = m["content"].as_str().unwrap_or("");
+            anthropic_messages.push(serde_json::json!({
+                "role": "user",
+                "content": [{
+                    "type": "tool_result",
+                    "tool_use_id": tool_call_id,
+                    "content": content,
+                }]
+            }));
+        } else {
+            // Check if this is an assistant message with tool_calls
+            if role == "assistant" {
+                if let Some(tc_array) = m["tool_calls"].as_array() {
+                    let mut content_blocks: Vec<serde_json::Value> = Vec::new();
+                    // Add text content if present
+                    if let Some(text) = m["content"].as_str() {
+                        if !text.is_empty() {
+                            content_blocks.push(serde_json::json!({
+                                "type": "text",
+                                "text": text
+                            }));
+                        }
+                    }
+                    for tc in tc_array {
+                        let args: serde_json::Value = if let Some(s) =
+                            tc["function"]["arguments"].as_str()
+                        {
+                            serde_json::from_str(s).unwrap_or(serde_json::Value::Null)
+                        } else {
+                            tc["function"]["arguments"].clone()
+                        };
+                        content_blocks.push(serde_json::json!({
+                            "type": "tool_use",
+                            "id": tc["id"].as_str().unwrap_or(""),
+                            "name": tc["function"]["name"].as_str().unwrap_or(""),
+                            "input": args,
+                        }));
+                    }
+                    if !content_blocks.is_empty() {
+                        anthropic_messages.push(serde_json::json!({
+                            "role": "assistant",
+                            "content": content_blocks,
+                        }));
+                    }
+                    continue;
+                }
+            }
+            // Default: plain text message
+            let content = m["content"].as_str().unwrap_or("");
+            // Skip empty messages
+            if content.is_empty() && role != "assistant" {
+                continue;
+            }
+            anthropic_messages.push(serde_json::json!({
+                "role": role,
+                "content": content,
+            }));
+        }
+    }
+
+    let anthropic_tools: Vec<serde_json::Value> = tools
+        .iter()
+        .map(|t| {
+            serde_json::json!({
+                "name": t.name,
+                "description": t.description,
+                "input_schema": t.parameters,
+            })
+        })
+        .collect();
+
+    let mut body = serde_json::json!({
+        "model": model,
+        "max_tokens": max_tokens.unwrap_or(4096),
+        "messages": anthropic_messages,
+    });
+
+    if let Some(sys) = system_text {
+        body["system"] = serde_json::json!(sys);
+    }
+    if let Some(temp) = temperature {
+        body["temperature"] = serde_json::json!(temp);
+    }
+    if !tools.is_empty() {
+        body["tools"] = serde_json::json!(anthropic_tools);
+    }
+    match tool_choice.as_deref() {
+        Some("auto") | None if !tools.is_empty() => {
+            body["tool_choice"] = serde_json::json!({"type": "auto"});
+        }
+        Some("any") | Some("required") => {
+            body["tool_choice"] = serde_json::json!({"type": "any"});
+        }
+        Some(name) => {
+            body["tool_choice"] = serde_json::json!({"type": "tool", "name": name});
+        }
+        _ => {}
+    }
+
+    let url = format!("{}/v1/messages", base_url.trim_end_matches('/'));
+    let resp = client
+        .post(&url)
+        .header("x-api-key", api_key)
+        .header("anthropic-version", "2023-06-01")
+        .header("content-type", "application/json")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("请求失败：{}", e))?;
+    let status = resp.status();
+    let text = resp
+        .text()
+        .await
+        .map_err(|e| format!("响应读取失败：{}", e))?;
+    if !status.is_success() {
+        return Err(format!("HTTP {} - {}", status, truncate(&text, 600)));
+    }
+    let value: serde_json::Value = serde_json::from_str(&text).map_err(|e| {
+        format!(
+            "响应不是合法 JSON：{}\n原始响应：{}",
+            e,
+            truncate(&text, 400)
+        )
+    })?;
+    if let Some(err) = value.get("error") {
+        return Err(format!("接口错误：{}", err));
+    }
+
+    let stop_reason = value["stop_reason"].as_str().unwrap_or("end_turn");
+    let finish_reason = match stop_reason {
+        "tool_use" => "tool_calls",
+        "end_turn" => "stop",
+        "max_tokens" => "length",
+        _ => "stop",
+    };
+
+    let mut content_text = String::new();
+    let mut tool_calls = Vec::new();
+
+    if let Some(content_blocks) = value["content"].as_array() {
+        for block in content_blocks {
+            match block["type"].as_str().unwrap_or("") {
+                "text" => {
+                    if let Some(t) = block["text"].as_str() {
+                        content_text.push_str(t);
+                    }
+                }
+                "tool_use" => {
+                    tool_calls.push(ToolCall {
+                        id: block["id"].as_str().unwrap_or("").to_string(),
+                        name: block["name"].as_str().unwrap_or("").to_string(),
+                        arguments: block["input"].clone(),
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+
+    Ok(AgentChatResult {
+        content: if content_text.is_empty() {
+            None
+        } else {
+            Some(content_text)
+        },
+        tool_calls,
+        provider: String::new(),
+        model: model.to_string(),
+        latency_ms: 0,
+        finish_reason: finish_reason.to_string(),
+    })
+}
+
+// TODO: Streaming support — add ai_chat_stream command using SSE events.
+// For now, all requests use stream: false and return complete responses.
