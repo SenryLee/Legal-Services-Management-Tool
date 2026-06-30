@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { FileSpreadsheet, FolderKanban, Paperclip, Pencil, Plus, Save, Search, ShieldCheck, Trash2, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileSpreadsheet, FolderKanban, Paperclip, Pencil, Plus, Save, Search, ShieldCheck, Trash2, X } from 'lucide-react'
 import type { AISettings, FieldDefinition, ModuleKey, RecordSummary, WorkspaceSnapshot } from '../domain'
 import { emptyRecordFor } from '../domain'
 import { createRecord, deleteRecord, exportRowsToCsv, generateLedgerSnapshot, openWorkspace, updateRecord } from '../storage'
@@ -10,7 +10,8 @@ import {
   type RelationIndex,
   type RelationTarget,
 } from '../shared/relations'
-import { friendlyError } from '../shared/utils'
+import { friendlyError, textValue, isClosedStatus } from '../shared/utils'
+import { today } from '../shared/constants'
 import AiAssistant from './AiAssistant'
 import ConflictAnalyzer from './ConflictAnalyzer'
 import DynamicForm from './DynamicForm'
@@ -58,6 +59,9 @@ export default function ModulePanel({
   const [attachmentRecord, setAttachmentRecord] = useState<RecordSummary | null>(null)
   const [organizerRecord, setOrganizerRecord] = useState<RecordSummary | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const [deadlineFilter, setDeadlineFilter] = useState<'all' | 'overdue' | 'urgent' | 'normal'>('all')
 
   const relationIndex = useMemo(() => buildRelationIndex(allRecords), [allRecords])
   const ledgerFields = definition.fields.filter((field) => field.ledger).slice(0, 8)
@@ -65,10 +69,43 @@ export default function ModulePanel({
   const hasTitleField = definition.fields.some((field) => field.key === 'title')
   const hasFieldFilters = Object.values(fieldFilters).some(Boolean)
 
+  // Litigation statistics
+  const litigationStats = useMemo(() => {
+    if (moduleKey !== 'litigation') return null
+    const all = allRecords.filter((r) => r.module === 'litigation')
+    const closed = all.filter((r) => isClosedStatus(r.fields.status ?? r.status))
+    const active = all.length - closed.length
+    const pendingHearing = all.filter((r) => {
+      const hs = textValue(r.fields.hearing_status)
+      return hs === '已排期未开庭' || hs === '未安排'
+    }).length
+    return { total: all.length, active, closed: closed.length, pendingHearing }
+  }, [allRecords, moduleKey])
+
+  // Deadline urgency filter (litigation only)
+  const deadlineFiltered = useMemo(() => {
+    if (moduleKey !== 'litigation' || deadlineFilter === 'all') return records
+    return records.filter((r) => {
+      const deadline = textValue(r.fields.limitation_deadline)
+      if (!deadline) return deadlineFilter === 'normal'
+      const diff = Math.round(
+        (new Date(`${deadline}T00:00:00`).getTime() - new Date(`${today}T00:00:00`).getTime()) / 86_400_000,
+      )
+      if (deadlineFilter === 'overdue') return diff < 0
+      if (deadlineFilter === 'urgent') return diff >= 0 && diff <= 7
+      return diff > 7
+    })
+  }, [records, moduleKey, deadlineFilter])
+
+  const totalPages = Math.max(1, Math.ceil(deadlineFiltered.length / pageSize))
+  const currentPage = Math.min(page, totalPages)
+  const pagedRecords = deadlineFiltered.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+
   useEffect(() => {
     setForm(emptyRecordFor(definition))
     setBody('')
     setEditingRecord(null)
+    setPage(1)
   }, [definition, moduleKey])
 
   const handleSave = async () => {
@@ -269,6 +306,46 @@ export default function ModulePanel({
           </div>
         </div>
 
+        {litigationStats ? (
+          <div className="module-stats-row">
+            <div className="module-stat-card">
+              <span>全部案件</span>
+              <strong>{litigationStats.total}</strong>
+            </div>
+            <div className="module-stat-card">
+              <span>进行中</span>
+              <strong>{litigationStats.active}</strong>
+            </div>
+            <div className="module-stat-card">
+              <span>已结案</span>
+              <strong>{litigationStats.closed}</strong>
+            </div>
+            <div className="module-stat-card">
+              <span>待开庭</span>
+              <strong>{litigationStats.pendingHearing}</strong>
+            </div>
+          </div>
+        ) : null}
+
+        {moduleKey === 'litigation' ? (
+          <div className="deadline-filter-row">
+            <span className="deadline-filter-label">期限：</span>
+            {(['all', 'overdue', 'urgent', 'normal'] as const).map((key) => (
+              <button
+                key={key}
+                type="button"
+                className={`chip-btn ${deadlineFilter === key ? 'active' : ''}`}
+                onClick={() => {
+                  setDeadlineFilter(key)
+                  setPage(1)
+                }}
+              >
+                {key === 'all' ? '全部' : key === 'overdue' ? '已逾期' : key === 'urgent' ? '即将到期' : '正常'}
+              </button>
+            ))}
+          </div>
+        ) : null}
+
         <div className="table-wrap">
           <table>
             <thead>
@@ -282,14 +359,14 @@ export default function ModulePanel({
               </tr>
             </thead>
             <tbody>
-              {records.length === 0 ? (
+              {pagedRecords.length === 0 ? (
                 <tr>
                   <td colSpan={3 + ledgerFields.length} className="empty-row">
                     暂无符合条件的记录。
                   </td>
                 </tr>
               ) : (
-                records.map((record) => (
+                pagedRecords.map((record) => (
                   <tr key={record.id}>
                     <td>{record.id}</td>
                     <td>
@@ -353,6 +430,46 @@ export default function ModulePanel({
             </tbody>
           </table>
         </div>
+
+        {deadlineFiltered.length > pageSize ? (
+          <div className="pagination-row">
+            <span className="pagination-info">
+              共 {deadlineFiltered.length} 条记录，第 {currentPage}/{totalPages} 页
+            </span>
+            <div className="pagination-controls">
+              <select
+                value={pageSize}
+                onChange={(event) => {
+                  setPageSize(Number(event.target.value))
+                  setPage(1)
+                }}
+              >
+                <option value={10}>每页 10 条</option>
+                <option value={20}>每页 20 条</option>
+                <option value={50}>每页 50 条</option>
+              </select>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage <= 1}
+                title="上一页"
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <span className="pagination-page">{currentPage}</span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage >= totalPages}
+                title="下一页"
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          </div>
+        ) : null}
 
         <div className="button-row end">
           <button type="button" onClick={handleLedger}>

@@ -138,6 +138,14 @@ export default function FieldSettingsTab({
                 </span>
               </div>
               <label>
+                必填
+                <input
+                  type="checkbox"
+                  checked={field.required ?? false}
+                  onChange={(event) => toggleField(field.key, { required: event.target.checked })}
+                />
+              </label>
+              <label>
                 入台账
                 <input
                   type="checkbox"

@@ -27,6 +27,7 @@ export default function InboxPanel({
   const [busy, setBusy] = useState(false)
   const [analyzing, setAnalyzing] = useState<string | null>(null)
   const [listError, setListError] = useState<string>('')
+  const [tab, setTab] = useState<'all' | 'pending' | 'skipped'>('all')
 
   const refresh = useCallback(async () => {
     if (!workspacePath) return
@@ -210,7 +211,7 @@ export default function InboxPanel({
     async (entry: InboxEntry) => {
       try {
         await skipEntry(workspacePath, entry.id)
-        setEntries((prev) => prev.filter((e) => e.id !== entry.id))
+        setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, userDecision: 'skipped' } : e)))
         setStatus('已跳过。')
       } catch (err) {
         setStatus(`跳过失败：${String(err)}`)
@@ -218,6 +219,34 @@ export default function InboxPanel({
     },
     [workspacePath, setStatus],
   )
+
+  const handleAnalyzeAll = useCallback(async () => {
+    if (!isAiReady(aiSettings)) {
+      setStatus('请先在设置中配置 AI API Key。')
+      onConfigureAi()
+      return
+    }
+    const pending = entries.filter((e) => !e.pipeline && e.userDecision !== 'skipped')
+    if (pending.length === 0) {
+      setStatus('没有待分析的文件。')
+      return
+    }
+    setBusy(true)
+    let done = 0
+    for (const entry of pending) {
+      setAnalyzing(entry.id)
+      try {
+        const updated = await runPipeline(workspacePath, entry, records, config, aiSettings)
+        setEntries((prev) => prev.map((e) => (e.id === entry.id ? updated : e)))
+        done++
+      } catch (err) {
+        setStatus(`分析失败（${entry.sourceFile.originalName}）：${String(err)}`)
+      }
+    }
+    setAnalyzing(null)
+    setBusy(false)
+    setStatus(`批量分析完成，共处理 ${done}/${pending.length} 个文件。`)
+  }, [entries, workspacePath, records, config, aiSettings, setStatus, onConfigureAi])
 
   return (
     <div className="panel" style={{ padding: '1.5rem' }}>
@@ -269,40 +298,70 @@ export default function InboxPanel({
       ) : null}
 
       {entries.length > 0 && (
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-          <span style={{ fontSize: 14, color: '#6f675b' }}>待处理 ({entries.length})</span>
-          <button
-            type="button"
-            onClick={handleClearAll}
-            disabled={busy}
-            style={{ fontSize: 13, color: '#b35c1e' }}
-          >
-            全部清空
-          </button>
+        <div className="inbox-toolbar">
+          <div className="inbox-tabs">
+            {(['all', 'pending', 'skipped'] as const).map((key) => {
+              const count = key === 'all' ? entries.length : key === 'pending' ? entries.filter((e) => e.userDecision !== 'skipped').length : entries.filter((e) => e.userDecision === 'skipped').length
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className={`inbox-tab ${tab === key ? 'active' : ''}`}
+                  onClick={() => setTab(key)}
+                >
+                  {key === 'all' ? '全部' : key === 'pending' ? '待处理' : '已跳过'}
+                  <em>{count}</em>
+                </button>
+              )
+            })}
+          </div>
+          <div className="inbox-actions">
+            <button
+              type="button"
+              className="primary"
+              onClick={handleAnalyzeAll}
+              disabled={busy || entries.filter((e) => !e.pipeline && e.userDecision !== 'skipped').length === 0}
+            >
+              全部处理
+            </button>
+            <button
+              type="button"
+              onClick={handleClearAll}
+              disabled={busy}
+            >
+              全部清空
+            </button>
+          </div>
         </div>
       )}
 
-      {entries.length === 0 ? (
-        <p style={{ textAlign: 'center', color: '#9a8f82', padding: '2rem' }}>
-          收件箱为空。拖入文件开始智能分析。
-        </p>
-      ) : (
-        <div style={{ display: 'grid', gap: '1rem' }}>
-          {entries.map((entry) => (
-            <InboxEntryCard
-              key={entry.id}
-              entry={entry}
-              config={config}
-              busy={busy}
-              analyzing={analyzing === entry.id}
-              onAnalyze={handleAnalyze}
-              onConfirmCreate={handleConfirmCreate}
-              onConfirmAttach={handleConfirmAttach}
-              onSkip={handleSkip}
-            />
-          ))}
-        </div>
-      )}
+      {(() => {
+        const filtered = tab === 'all' ? entries : tab === 'pending' ? entries.filter((e) => e.userDecision !== 'skipped') : entries.filter((e) => e.userDecision === 'skipped')
+        if (filtered.length === 0) {
+          return (
+            <p style={{ textAlign: 'center', color: '#9a8f82', padding: '2rem' }}>
+              {entries.length === 0 ? '收件箱为空。拖入文件开始智能分析。' : '当前标签下没有条目。'}
+            </p>
+          )
+        }
+        return (
+          <div style={{ display: 'grid', gap: '1rem' }}>
+            {filtered.map((entry) => (
+              <InboxEntryCard
+                key={entry.id}
+                entry={entry}
+                config={config}
+                busy={busy}
+                analyzing={analyzing === entry.id}
+                onAnalyze={handleAnalyze}
+                onConfirmCreate={handleConfirmCreate}
+                onConfirmAttach={handleConfirmAttach}
+                onSkip={handleSkip}
+              />
+            ))}
+          </div>
+        )
+      })()}
     </div>
   )
 }
@@ -380,7 +439,29 @@ function InboxEntryCard({
         </span>
       </div>
 
-      {!pipeline ? (
+      <div className="inbox-pipeline-steps">
+        {[
+          { label: '文件分类', done: Boolean(pipeline) },
+          { label: '信息提取', done: Boolean(pipeline?.extract) },
+          { label: '冲突检测', done: Boolean(pipeline?.match) },
+          { label: '生成建议', done: Boolean(pipeline?.suggest) },
+        ].map((step, idx, arr) => (
+          <div key={step.label} className={`pipeline-step ${analyzing ? 'active' : ''} ${step.done ? 'done' : ''}`}>
+            <span className="pipeline-dot" />
+            <span className="pipeline-label">{step.label}</span>
+            {idx < arr.length - 1 ? <span className="pipeline-connector" /> : null}
+          </div>
+        ))}
+      </div>
+
+      {entry.userDecision === 'skipped' ? (
+        <div className="inbox-skipped-banner">
+          <span>已跳过</span>
+          <button type="button" onClick={() => onAnalyze(entry)} disabled={busy || analyzing}>
+            重新分析
+          </button>
+        </div>
+      ) : !pipeline ? (
         <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
           <button
             type="button"

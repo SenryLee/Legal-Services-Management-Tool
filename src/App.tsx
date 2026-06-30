@@ -451,6 +451,8 @@ function App() {
             onSeedDemo={handleSeedDemo}
             month={month}
             setMonth={setMonth}
+            workspacePath={snapshot?.workspacePath ?? workspacePath}
+            syncLabel={status}
           />
         ) : active === 'settings' ? (
           <SettingsPage

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Check,
+  Copy,
   Download,
   FileText,
   FolderOpen,
@@ -991,10 +992,46 @@ function DraftPreview({
               {freeDraft.riskNotes.map((note) => <span key={note}>{note}</span>)}
             </aside>
           ) : null}
+          <DraftOperationBar draftBody={freeDraft.draftBody} />
         </div>
       ) : (
         <div className="drafting-empty compact">生成初稿后，这里会显示完整正文。</div>
       )}
     </section>
+  )
+}
+
+function DraftOperationBar({ draftBody }: { draftBody: string }) {
+  const [copied, setCopied] = useState(false)
+
+  const stats = useMemo(() => {
+    const chars = draftBody.replace(/\s/g, '').length
+    const paragraphs = draftBody.split(/\r?\n/).filter((line) => line.trim()).length
+    const readingMinutes = Math.max(1, Math.ceil(chars / 400))
+    return { chars, paragraphs, readingMinutes }
+  }, [draftBody])
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(draftBody)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      /* clipboard not available */
+    }
+  }
+
+  return (
+    <div className="draft-operation-bar">
+      <div className="draft-stats">
+        <span>字数 <strong>{stats.chars}</strong></span>
+        <span>段落 <strong>{stats.paragraphs}</strong></span>
+        <span>预计阅读 <strong>{stats.readingMinutes} 分钟</strong></span>
+      </div>
+      <button type="button" className="ghost" onClick={handleCopy}>
+        {copied ? <Check size={14} /> : <Copy size={14} />}
+        {copied ? '已复制' : '复制全文'}
+      </button>
+    </div>
   )
 }

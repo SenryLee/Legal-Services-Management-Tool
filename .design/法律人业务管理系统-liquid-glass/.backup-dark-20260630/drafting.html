@@ -1,0 +1,1060 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>法律人业务管理系统</title>
+    <style id="theme-vars">
+/*
+ * Pinguo design tokens
+ * Brand: Pinguo
+ * Domain: Consumer imaging product
+ * Style: Restrained, elegant, Apple-inspired
+ * Theme mode: light-dark
+ * Source language: zh
+ * Output language: en
+ *
+ * Color architecture (two layers):
+ *   1. Primitive palette - six categories. brand / background / text / icon
+ *      are each a 10-step scale (50 lightest to 900 darkest). state-success and
+ *      state-error are functional colors anchored on Apple system colors.
+ *      Anchors follow Apple Human Interface Guidelines system colors
+ *      (System Blue #007AFF, System Green #34C759, System Red #FF3B30,
+ *      system grays / label / background colors).
+ *   2. Semantic tokens - :root (light) and .dark map roles onto primitives.
+ *      Components and UI kits must only consume the semantic tokens below.
+ */
+
+/* @group-priority: brand, background, text, icon, state-success, state-error */
+
+:root {
+  /* ===== PRIMITIVE PALETTE ===== */
+
+  /* brand */
+  --brand-50: #e8f2ff;
+  --brand-100: #cfe5ff;
+  --brand-200: #9fcbff;
+  --brand-300: #66abff;
+  --brand-400: var(--brand-400);
+  --brand-500: var(--brand-500); /* @primary */
+  --brand-600: #0064d6;
+  --brand-700: #004fad;
+  --brand-800: #003b82;
+  --brand-900: #00275a;
+
+  /* background */
+  --background-50: #ffffff;
+  --background-100: #f7f7fa;
+  --background-200: #f2f2f7;
+  --background-300: #e5e5ea;
+  --background-400: #d1d1d6;
+  --background-500: #aeaeb2;
+  --background-600: var(--text-400);
+  --background-700: var(--background-700);
+  --background-800: var(--background-800);
+  --background-900: #000000;
+
+  /* text */
+  --text-50: #f5f5f7;
+  --text-100: #e3e3e8;
+  --text-200: #c7c7cc;
+  --text-300: #aeaeb2;
+  --text-400: var(--text-400);
+  --text-500: #6e6e73;
+  --text-600: var(--text-600);
+  --text-700: #3c3c43;
+  --text-800: #1d1d1f;
+  --text-900: #000000;
+
+  /* icon */
+  --icon-50: #f5f5f7;
+  --icon-100: #e5e5ea;
+  --icon-200: #d1d1d6;
+  --icon-300: #c7c7cc;
+  --icon-400: #aeaeb2;
+  --icon-500: var(--text-400);
+  --icon-600: #6e6e73;
+  --icon-700: var(--text-600);
+  --icon-800: #2c2c2e;
+  --icon-900: #1d1d1f;
+
+  /* state-success */
+  --state-success: var(--state-success); /* @primary */
+  --state-success-dark: var(--state-success-dark);
+  --state-success-surface: #e9f9ee;
+  --state-success-foreground: #ffffff;
+
+  /* state-error */
+  --state-error: var(--state-error); /* @primary */
+  --state-error-dark: var(--state-error-dark);
+  --state-error-surface: #ffecea;
+  --state-error-foreground: #ffffff;
+
+  /* ===== SEMANTIC ROLES ===== */
+
+  /* semantic */
+  --background: var(--background-50);
+  --foreground: var(--text-800);
+  --card: var(--background-50);
+  --card-foreground: var(--text-800);
+  --popover: var(--background-50);
+  --popover-foreground: var(--text-900);
+
+  --primary: var(--brand-500);
+  --primary-foreground: var(--background-50);
+  --secondary: var(--background-200);
+  --secondary-foreground: var(--text-800);
+  --muted: var(--background-200);
+  --muted-foreground: var(--text-400);
+  --accent: var(--background-100);
+  --accent-foreground: var(--text-800);
+  --destructive: var(--state-error);
+  --destructive-foreground: var(--state-error-foreground);
+  --success: var(--state-success);
+  --success-foreground: var(--state-success-foreground);
+  --border: var(--background-300);
+  --input: var(--background-400);
+  --ring: var(--brand-500);
+
+  --icon: var(--icon-900);
+  --icon-muted: var(--icon-500);
+
+  /* chart */
+  --chart-1: var(--state-success);
+  --chart-2: var(--brand-500);
+  --chart-3: #ff9500;
+  --chart-4: #5856d6;
+  --chart-5: #af52de;
+
+  /* sidebar */
+  --sidebar: var(--background-200);
+  --sidebar-foreground: var(--text-800);
+  --sidebar-primary: var(--brand-500);
+  --sidebar-primary-foreground: var(--background-50);
+  --sidebar-accent: var(--background-300);
+  --sidebar-accent-foreground: var(--text-800);
+  --sidebar-border: var(--background-300);
+  --sidebar-ring: var(--brand-500);
+
+  /* TYPOGRAPHY */
+  --font-sans: DM Sans, ui-sans-serif, sans-serif, system-ui;
+  --font-serif: DM Sans, ui-sans-serif, sans-serif, system-ui;
+  --font-mono: JetBrains Mono, monospace;
+  --tracking-normal: 0em;
+
+  /* RADIUS */
+  --radius: 1.2rem;
+
+  /* SHADOWS */
+  --shadow-2xs: 0 1px 2px -1px rgba(0, 0, 0, 0.04); /* Hairline */
+  --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.04); /* Subtle */
+  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05), 0 1px 3px -1px rgba(0, 0, 0, 0.05); /* Card */
+  --shadow: 0 2px 4px -1px rgba(0, 0, 0, 0.06), 0 1px 2px -1px rgba(0, 0, 0, 0.05); /* Raised */
+  --shadow-md: 0 4px 8px -2px rgba(0, 0, 0, 0.06), 0 2px 4px -2px rgba(0, 0, 0, 0.05); /* Card Hover */
+  --shadow-lg: 0 8px 24px -8px rgba(0, 0, 0, 0.08), 0 4px 8px -4px rgba(0, 0, 0, 0.05); /* Float */
+  --shadow-xl: 0 16px 40px -10px rgba(0, 0, 0, 0.10), 0 8px 16px -8px rgba(0, 0, 0, 0.06); /* Overlay */
+  --shadow-2xl: 0 24px 64px -12px rgba(0, 0, 0, 0.12); /* Modal */
+
+  /* SPACING */
+  --spacing: 0.24rem;
+}
+
+/* ===== SEMANTIC ROLES - dark (primitive palette inherited) ===== */
+.dark {
+  --background: var(--background-900);
+  --foreground: var(--text-50);
+  --card: var(--background-800);
+  --card-foreground: var(--text-50);
+  --popover: var(--background-700);
+  --popover-foreground: var(--text-50);
+
+  --primary: var(--brand-400);
+  --primary-foreground: var(--background-900);
+  --secondary: var(--background-800);
+  --secondary-foreground: var(--text-50);
+  --muted: var(--background-800);
+  --muted-foreground: var(--text-400);
+  --accent: var(--background-700);
+  --accent-foreground: var(--text-50);
+  --destructive: var(--state-error-dark);
+  --destructive-foreground: var(--state-error-foreground);
+  --success: var(--state-success-dark);
+  --success-foreground: var(--state-success-foreground);
+  --border: var(--background-700);
+  --input: var(--background-700);
+  --ring: var(--brand-400);
+
+  --icon: var(--icon-50);
+  --icon-muted: var(--icon-500);
+
+  --chart-1: var(--state-success-dark);
+  --chart-2: var(--brand-400);
+  --chart-3: #ff9f0a;
+  --chart-4: #5e5ce6;
+  --chart-5: #bf5af2;
+
+  --sidebar: var(--background-800);
+  --sidebar-foreground: var(--text-50);
+  --sidebar-primary: var(--brand-400);
+  --sidebar-primary-foreground: var(--background-900);
+  --sidebar-accent: var(--background-700);
+  --sidebar-accent-foreground: var(--text-50);
+  --sidebar-border: var(--background-700);
+  --sidebar-ring: var(--brand-400);
+
+  --shadow-2xs: 0 1px 2px -1px rgba(0, 0, 0, 0.30);
+  --shadow-xs: 0 1px 2px 0 rgba(0, 0, 0, 0.30);
+  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.36), 0 1px 3px -1px rgba(0, 0, 0, 0.36);
+  --shadow: 0 2px 4px -1px rgba(0, 0, 0, 0.40), 0 1px 2px -1px rgba(0, 0, 0, 0.36);
+  --shadow-md: 0 4px 8px -2px rgba(0, 0, 0, 0.44), 0 2px 4px -2px rgba(0, 0, 0, 0.36);
+  --shadow-lg: 0 8px 24px -8px rgba(0, 0, 0, 0.50), 0 4px 8px -4px rgba(0, 0, 0, 0.40);
+  --shadow-xl: 0 16px 40px -10px rgba(0, 0, 0, 0.55), 0 8px 16px -8px rgba(0, 0, 0, 0.44);
+  --shadow-2xl: 0 24px 64px -12px rgba(0, 0, 0, 0.60);
+}
+
+    </style>
+    <style id="component-vars">
+/*
+ * components.css - aggregated component CSS
+ * Auto-extracted from preview/component-*.html files.
+ * DO NOT EDIT. Regenerate with extract-components-css.mjs.
+ *
+ * Foundation tokens live in colors_and_type.css.
+ * This file consumes those tokens via var(--*) references.
+ */
+
+/* ============================================================
+ * Button
+ * source: preview/component-button.html
+ * rules: 10
+ */
+/* @anatomy
+   <div class="row"><span class="label">Primary 56</span><button class="btn btn-primary btn-lg">Buy now</button><button class="btn btn-primary btn-lg" disabled>Buy now</button></div>
+*/
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:calc(var(--spacing)*1.5);height:40px;padding:0 20px;border:none;border-radius:calc(var(--radius)*2);background:transparent;color:var(--foreground);font:600 14px/1 var(--font-sans);letter-spacing:var(--tracking-normal);white-space:nowrap;box-shadow:var(--shadow-sm);cursor:pointer;transition:background-color .18s ease,color .18s ease,opacity .18s ease,filter .18s ease}
+.btn:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btn-primary{background:var(--primary);color:var(--primary-foreground)}
+.btn-primary:hover{filter:brightness(.96)}
+.btn-secondary{height:48px;padding:0 24px;background:var(--secondary);color:var(--secondary-foreground)}
+.btn-secondary:hover{background:var(--muted)}
+.btn-text{height:48px;padding:0 4px;box-shadow:none}
+.btn-text:hover{color:var(--primary)}
+.btn-lg{height:56px;padding:0 28px;font-size:16px}
+
+/* ============================================================
+ * Card
+ * source: preview/component-card.html
+ * rules: 12
+ */
+/* @anatomy
+   <div class="row">
+   <span class="label">Info</span>
+   <article class="card">
+   <div><div class="eyebrow">Pinguo Apple</div>
+*/
+.card{width:188px;min-height:148px;padding:calc(var(--spacing)*5);display:flex;flex-direction:column;justify-content:space-between;background:var(--card);color:var(--card-foreground);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow-md);transition:transform .18s ease,box-shadow .18s ease}
+.card:hover{transform:translateY(-2px);box-shadow:var(--shadow-lg)}
+.card.disabled,.card.disabled:hover{opacity:.5;transform:none;box-shadow:var(--shadow-md)}
+.eyebrow,.meta{color:var(--muted-foreground);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+.title{margin:6px 0 8px;font-size:18px;line-height:1.15}
+.body-copy{margin:0;color:var(--muted-foreground);font-size:13px}
+.cta{display:inline-flex;align-items:center;justify-content:center;width:max-content;margin-top:12px;padding:calc(var(--spacing)*2) calc(var(--spacing)*3.5);border-radius:999px;background:var(--primary);color:var(--primary-foreground);font-size:12px;font-weight:700;text-decoration:none}
+.media{aspect-ratio:4/3;border-radius:calc(var(--radius) - 4px);background:linear-gradient(135deg,var(--secondary),var(--accent));border:1px solid var(--border)}
+.media-card{min-height:212px;padding:calc(var(--spacing)*4)}
+.media-card .title{font-size:16px;margin:10px 0 6px}
+.price{font-size:12px;color:var(--muted-foreground)}
+.dark{background:var(--card);color:var(--card-foreground)}
+
+/* ============================================================
+ * Comparison Table
+ * source: preview/component-comparison-table.html
+ * rules: 13
+ */
+/* @anatomy
+   <div class="row"><span class="label">Default</span><div class="t"><div class="c m">Compare models</div>
+*/
+.t{display:grid;grid-template-columns:96px repeat(3,1fr);overflow:hidden;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);color:var(--card-foreground);box-shadow:var(--shadow-sm)}
+.q{grid-template-columns:82px repeat(4,1fr)}
+.c{padding:10px;border-right:1px solid var(--border);border-bottom:1px solid var(--border)}
+.t>.c:nth-child(4n),.q>.c:nth-child(5n){border-right:0}
+.t>.c:nth-last-child(-n+4),.q>.c:nth-last-child(-n+5){border-bottom:0}
+.m{background:var(--background);color:var(--muted-foreground);font:700 10px/1 var(--font-mono);letter-spacing:.12em;text-transform:uppercase}
+.h{background:var(--background);font-weight:700}
+.k{display:block;font-size:14px;line-height:1.1}
+.s{display:block;margin-top:4px;color:var(--chart-2);font-size:11px;font-weight:700}
+.b .k{color:var(--chart-2)}
+.v{font-weight:600}
+.n{color:var(--muted-foreground);font-size:12px}
+.x{opacity:.45}
+
+/* ============================================================
+ * Input
+ * source: preview/component-input.html
+ * rules: 10
+ */
+/* @anatomy
+   <div class="row">
+   <span class="label">Search 44</span>
+   <div class="field">
+   <span class="icon">⌕</span>
+   <input class="control" aria-label="Search products" placeholder="Search products">
+   <button class="clear" type="button" aria-label="Clear search">×</button>
+   </div>
+*/
+.surface{display:flex;gap:calc(var(--spacing)*2);padding:calc(var(--spacing)*3);border:1px solid var(--border);border-radius:var(--radius);background:var(--card);box-shadow:var(--shadow-sm)}
+.dark{background:var(--background);color:var(--foreground)}
+.field{display:flex;align-items:center;gap:calc(var(--spacing)*2);min-width:240px;height:44px;padding:0 calc(var(--spacing)*3);border:1px solid var(--input);border-radius:var(--radius);background:var(--background);color:var(--foreground);box-shadow:var(--shadow-xs)}
+.field.small{height:40px}
+.field:focus-within{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring)}
+.field.disabled{opacity:.55}
+.icon,.clear{padding:0;border:0;background:transparent;color:var(--icon-muted);font:inherit}
+.icon{font-size:13px}
+.control{flex:1;border:0;outline:0;background:transparent;color:inherit;font:inherit}
+.control::placeholder{color:var(--muted-foreground)}
+
+/* ============================================================
+ * Navigation
+ * source: preview/component-navigation.html
+ * rules: 16
+ */
+/* @anatomy
+   <div class="row"><span class="label">Global 44</span><nav class="webbar dark" aria-label="Pinguo Apple global navigation"><span class="brand">Pinguo Apple</span><div class="rail"><a class="link" href="#">Store</a><a class="link" href="#">Explore</a><a class="link" href="#">Community</a><a class="link" href="#">Support</a></div>
+*/
+.webbar,.mobile{border:1px solid var(--border);box-shadow:var(--shadow-sm)}
+.webbar{display:flex;align-items:center;gap:calc(var(--spacing)*2);min-width:320px;height:44px;padding:0 calc(var(--spacing)*3);border-radius:var(--radius);background:var(--sidebar)}
+.brand{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.link,.tab{display:inline-flex;align-items:center;justify-content:center;border-radius:999px;color:inherit;text-decoration:none;white-space:nowrap;transition:background-color .18s ease,color .18s ease,opacity .18s ease}
+.link{height:32px;padding:0 calc(var(--spacing)*2.5)}
+.link:hover,.tab:hover{background:var(--secondary)}
+.link:focus-visible,.tab:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.dark{background:var(--sidebar);color:var(--foreground)}
+.disabled{opacity:.48}
+.disabled .link,.disabled .tab{pointer-events:none}
+.mobile{padding:calc(var(--spacing)*2);border-radius:calc(var(--radius)*1.1);background:var(--card)}
+.screen{display:flex;align-items:flex-end;justify-content:center;width:188px;height:164px;padding:calc(var(--spacing)*3);border-radius:calc(var(--radius)*.9);background:linear-gradient(180deg,var(--background),var(--secondary))}
+.tabbar{display:flex;gap:calc(var(--spacing)*1.5);padding:calc(var(--spacing)*1.5);border:1px solid var(--border);border-radius:999px;background:var(--card);box-shadow:var(--shadow-md)}
+.tab{flex-direction:column;gap:2px;min-width:56px;height:56px;padding:0 calc(var(--spacing)*1.5);font-size:11px;text-align:center}
+.dot{width:18px;height:18px;border-radius:999px;background:var(--secondary);box-shadow:inset 0 0 0 1px var(--border)}
+.tab:hover .dot{background:var(--primary)}
+
+/* ============================================================
+ * Product Grid
+ * source: preview/component-product-grid.html
+ * rules: 12
+ */
+/* @anatomy
+   <div class="row">
+   <span class="label">4-up</span>
+   <div class="grid grid-4">
+   <article class="card"><div class="media"></div>
+*/
+.grid{display:grid;gap:8px;flex:1}
+.grid-4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.grid-2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.card{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--card);color:var(--card-foreground);box-shadow:var(--shadow-xs);transition:border-color .2s ease,transform .2s ease}
+.card:hover{border-color:var(--primary);transform:translateY(-1px)}
+.media{aspect-ratio:1;border-radius:calc(var(--radius) - 4px);background:linear-gradient(135deg,var(--secondary),var(--background));border:1px solid var(--border)}
+.eyebrow{color:var(--muted-foreground);font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+.title{font-size:15px;line-height:1.25}
+.price{font-variant-numeric:tabular-nums}
+.cta{display:inline-flex;align-self:flex-start;padding:7px 10px;border-radius:999px;background:var(--primary);color:var(--primary-foreground);font-size:12px;text-decoration:none}
+.muted{color:var(--muted-foreground)}
+.is-disabled{opacity:.55}
+    </style>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.1/dist/index.global.js"></script>
+    <script src="https://unpkg.com/lucide@1.8.0/dist/umd/lucide.min.js"></script>
+    <style type="text/tailwindcss">
+  @theme inline {
+    --color-foreground: var(--card-foreground);
+  }
+  @layer base {
+    body { background: var(--card-background); color: var(--card-foreground); }
+    td, th { @apply break-words; word-break: break-all; word-break: auto-phrase; }
+    th { @apply whitespace-nowrap; }
+  }
+    </style>
+    <style>
+      .no-scrollbar::-webkit-scrollbar { display: none; }
+      .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+      [data-icon] {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        -webkit-mask-size: contain;
+        mask-size: contain;
+        -webkit-mask-repeat: no-repeat;
+        mask-repeat: no-repeat;
+        -webkit-mask-position: center;
+        mask-position: center;
+        background-color: currentColor;
+      }
+    </style>
+</head>
+<body class="min-h-screen font-sans antialiased bg-[var(--background)] text-[var(--foreground)] overflow-hidden">
+
+<style>
+  /* Icon mask-image mappings */
+  [data-icon="house"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/house.svg'); mask-image: url('../assets/icons/dl_builtin_apple/house.svg'); }
+  [data-icon="mail"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/mail.svg'); mask-image: url('../assets/icons/dl_builtin_apple/mail.svg'); }
+  [data-icon="pen-line"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/pen-line.svg'); mask-image: url('../assets/icons/dl_builtin_apple/pen-line.svg'); }
+  [data-icon="file"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/file.svg'); mask-image: url('../assets/icons/dl_builtin_apple/file.svg'); }
+  [data-icon="user"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/user.svg'); mask-image: url('../assets/icons/dl_builtin_apple/user.svg'); }
+  [data-icon="triangle-alert"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/triangle-alert.svg'); mask-image: url('../assets/icons/dl_builtin_apple/triangle-alert.svg'); }
+  [data-icon="grip"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/grip.svg'); mask-image: url('../assets/icons/dl_builtin_apple/grip.svg'); }
+  [data-icon="circle-check"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/circle-check.svg'); mask-image: url('../assets/icons/dl_builtin_apple/circle-check.svg'); }
+  [data-icon="tag"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/tag.svg'); mask-image: url('../assets/icons/dl_builtin_apple/tag.svg'); }
+  [data-icon="folder-open"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/folder-open.svg'); mask-image: url('../assets/icons/dl_builtin_apple/folder-open.svg'); }
+  [data-icon="folder"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/folder.svg'); mask-image: url('../assets/icons/dl_builtin_apple/folder.svg'); }
+  [data-icon="message-circle-more"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/message-circle-more.svg'); mask-image: url('../assets/icons/dl_builtin_apple/message-circle-more.svg'); }
+  [data-icon="circle-plus"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/circle-plus.svg'); mask-image: url('../assets/icons/dl_builtin_apple/circle-plus.svg'); }
+  [data-icon="chevron-right"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/chevron-right.svg'); mask-image: url('../assets/icons/dl_builtin_apple/chevron-right.svg'); }
+  [data-icon="chevrons-down-up"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/chevrons-down-up.svg'); mask-image: url('../assets/icons/dl_builtin_apple/chevrons-down-up.svg'); }
+  [data-icon="circle-alert"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/circle-alert.svg'); mask-image: url('../assets/icons/dl_builtin_apple/circle-alert.svg'); }
+  [data-icon="external-link"] { -webkit-mask-image: url('../assets/icons/dl_builtin_apple/external-link.svg'); mask-image: url('../assets/icons/dl_builtin_apple/external-link.svg'); }
+
+  /* ===== ENHANCED MOTION EFFECTS ===== */
+  @keyframes count-up {
+    0% { opacity: 0; transform: translateY(10px) scale(0.96); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .animate-count-up {
+    animation: count-up 0.7s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  }
+  .animate-count-up-1 { animation-delay: 0.08s; }
+  .animate-count-up-2 { animation-delay: 0.20s; }
+  .animate-count-up-3 { animation-delay: 0.32s; }
+  .animate-count-up-4 { animation-delay: 0.44s; }
+
+  /* Glass card - enhanced lift & glow */
+  .glass-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+    transition: transform 0.35s cubic-bezier(0.22, 0.61, 0.36, 1), box-shadow 0.35s cubic-bezier(0.22, 0.61, 0.36, 1), border-color 0.35s ease;
+  }
+  .glass-card:hover {
+    transform: translateY(-6px);
+    box-shadow: var(--shadow-xl), 0 0 40px rgba(46, 141, 255, 0.12);
+    border-color: rgba(46, 141, 255, 0.25);
+  }
+
+  /* Primary CTA button - dramatic glow */
+  .btn-primary-cta {
+    transition: all 0.3s cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+  .btn-primary-cta:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 8px 32px rgba(46, 141, 255, 0.35), 0 0 0 4px rgba(46, 141, 255, 0.08);
+  }
+  .btn-primary-cta:active {
+    transform: translateY(-1px) scale(0.97);
+    box-shadow: 0 4px 16px rgba(46, 141, 255, 0.25);
+  }
+
+  /* Secondary glass button - enhanced hover */
+  .btn-glass {
+    transition: all 0.3s cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+  .btn-glass:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+  }
+
+  /* Record / list row hover */
+  .record-row {
+    transition: background-color 0.25s ease, transform 0.25s cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+  .record-row:hover {
+    background: var(--accent);
+    transform: translateX(3px);
+  }
+
+  /* Nav item - enhanced active pulse */
+  [data-nav-item] {
+    transition: all 0.3s cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+
+  /* Theme toggle button */
+  .theme-toggle-btn {
+    transition: all 0.35s cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+  .theme-toggle-btn:hover {
+    transform: scale(1.05);
+  }
+  .theme-toggle-btn:active {
+    transform: scale(0.95);
+  }
+
+  /* Smooth theme transition */
+  html.theme-transitioning * {
+    transition: background-color 0.4s ease, color 0.3s ease, border-color 0.4s ease, box-shadow 0.4s ease !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .animate-count-up,
+    .glass-card,
+    .record-row,
+    .btn-primary-cta,
+    .btn-glass,
+    .theme-toggle-btn {
+      animation: none !important;
+      transition: none !important;
+      transform: none !important;
+    }
+  }
+</style>
+
+<div class="flex h-screen w-screen overflow-hidden">
+
+  <!-- ===== SIDEBAR ===== -->
+  <aside class="w-[260px] h-screen shrink-0 flex flex-col bg-[var(--sidebar)] backdrop-blur-[28px] backdrop-saturate-[1.6] border-r border-[var(--border)]/10 select-none">
+
+    <!-- Brand Area -->
+    <div class="px-5 pt-6 pb-4">
+      <div class="flex items-center gap-3 mb-1">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-[var(--brand-400)] to-[var(--brand-600)] flex items-center justify-center shadow-lg shadow-[var(--brand-400)]/20">
+          <span class="text-white text-sm font-bold leading-none">律</span>
+        </div>
+        <div class="min-w-0">
+          <h2 class="text-sm font-semibold text-[var(--foreground)]/90 truncate">法律人业务管理</h2>
+          <p class="text-[11px] text-[var(--foreground)]/40 truncate leading-tight">Local Markdown Workspace</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Navigation -->
+    <nav class="px-3 flex flex-col gap-0.5">
+      <div data-nav-item="dashboard" class="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-[var(--foreground)]/60 hover:bg-[var(--secondary)]/30 border-l-[3px] border-transparent transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass">
+        <span data-icon="house" class="w-[18px] h-[18px] shrink-0 text-[var(--foreground)]/40"></span>
+        <span class="text-[13px] font-medium">工作台</span>
+      </div>
+      <div data-nav-item="inbox" class="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-[var(--foreground)]/60 hover:bg-[var(--secondary)]/30 border-l-[3px] border-transparent transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass">
+        <span data-icon="mail" class="w-[18px] h-[18px] shrink-0 text-[var(--foreground)]/40"></span>
+        <span class="text-[13px] font-medium">智能收件箱</span>
+      </div>
+      <div data-nav-item="notes" class="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-[var(--foreground)]/60 hover:bg-[var(--secondary)]/30 border-l-[3px] border-transparent transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass">
+        <span data-icon="pen-line" class="w-[18px] h-[18px] shrink-0 text-[var(--foreground)]/40"></span>
+        <span class="text-[13px] font-medium">随手笔记</span>
+      </div>
+      <div data-nav-item="drafting" class="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-[var(--foreground)]/90 bg-[var(--primary)]/10 border-l-[3px] border-[var(--brand-400)] transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass">
+        <span data-icon="file" class="w-[18px] h-[18px] shrink-0 text-[var(--brand-400)]"></span>
+        <span class="text-[13px] font-medium">文书起草</span>
+      </div>
+    </nav>
+
+    <!-- Divider -->
+    <div class="mx-4 my-3 border-t border-[var(--border)]/8"></div>
+
+    <!-- Business Module Navigation -->
+    <div class="px-3 mb-1">
+      <p class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--foreground)]/25">业务模块</p>
+    </div>
+    <nav class="px-3 flex flex-col gap-0.5 flex-1 overflow-y-auto no-scrollbar">
+      <div data-nav-item="clients" class="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-[var(--foreground)]/60 hover:bg-[var(--secondary)]/30 border-l-[3px] border-transparent transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass">
+        <span data-icon="user" class="w-[18px] h-[18px] shrink-0 text-[var(--foreground)]/40"></span>
+        <span class="text-[13px] font-medium">客户管理</span>
+      </div>
+      <div data-nav-item="conflict_check" class="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-[var(--foreground)]/60 hover:bg-[var(--secondary)]/30 border-l-[3px] border-transparent transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass">
+        <span data-icon="triangle-alert" class="w-[18px] h-[18px] shrink-0 text-[var(--foreground)]/40"></span>
+        <span class="text-[13px] font-medium">利冲检查</span>
+      </div>
+      <div data-nav-item="contracts" class="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-[var(--foreground)]/60 hover:bg-[var(--secondary)]/30 border-l-[3px] border-transparent transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass">
+        <span data-icon="file" class="w-[18px] h-[18px] shrink-0 text-[var(--foreground)]/40"></span>
+        <span class="text-[13px] font-medium">服务合同</span>
+      </div>
+      <div data-nav-item="litigation" class="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-[var(--foreground)]/60 hover:bg-[var(--secondary)]/30 border-l-[3px] border-transparent transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass">
+        <span data-icon="grip" class="w-[18px] h-[18px] shrink-0 text-[var(--foreground)]/40"></span>
+        <span class="text-[13px] font-medium">诉讼管理</span>
+      </div>
+      <div data-nav-item="non_litigation" class="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-[var(--foreground)]/60 hover:bg-[var(--secondary)]/30 border-l-[3px] border-transparent transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass">
+        <span data-icon="circle-check" class="w-[18px] h-[18px] shrink-0 text-[var(--foreground)]/40"></span>
+        <span class="text-[13px] font-medium">非诉管理</span>
+      </div>
+      <div data-nav-item="invoice" class="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-[var(--foreground)]/60 hover:bg-[var(--secondary)]/30 border-l-[3px] border-transparent transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass">
+        <span data-icon="tag" class="w-[18px] h-[18px] shrink-0 text-[var(--foreground)]/40"></span>
+        <span class="text-[13px] font-medium">开票管理</span>
+      </div>
+      <div data-nav-item="calendar" class="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-[var(--foreground)]/60 hover:bg-[var(--secondary)]/30 border-l-[3px] border-transparent transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass">
+        <span data-icon="circle-alert" class="w-[18px] h-[18px] shrink-0 text-[var(--foreground)]/40"></span>
+        <span class="text-[13px] font-medium">日历管理</span>
+      </div>
+    </nav>
+
+    <!-- Settings -->
+    <div class="px-3 pt-1 pb-1">
+      <div class="border-t border-[var(--border)]/8 mx-1 mb-1"></div>
+      <div data-nav-item="settings" class="flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-[var(--foreground)]/50 hover:bg-[var(--secondary)]/30 border-l-[3px] border-transparent transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass">
+        <i data-lucide="settings" class="w-[18px] h-[18px] shrink-0 text-[var(--foreground)]/35"></i>
+        <span class="text-[13px] font-medium">设置</span>
+      </div>
+    </div>
+
+        <!-- Theme Toggle -->
+    <div class="px-3 pb-2">
+      <button id="theme-toggle" class="theme-toggle-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-lg cursor-pointer text-[var(--foreground)]/50 hover:bg-[var(--secondary)]/30 border-l-[3px] border-transparent hover:text-[var(--foreground)]/80 btn-glass" title="切换日/夜主题">
+        <span id="theme-icon-sun" class="w-[18px] h-[18px] shrink-0 flex items-center justify-center text-[var(--foreground)]/35">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+        </span>
+        <span id="theme-icon-moon" class="w-[18px] h-[18px] shrink-0 flex items-center justify-center text-[var(--foreground)]/35 hidden">
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </span>
+        <span id="theme-label" class="text-[13px] font-medium">浅色主题</span>
+      </button>
+    </div>
+
+    <!-- Workspace Card -->
+    <div class="mx-3 mb-3 mt-auto">
+      <div class="rounded-xl bg-[var(--secondary)]/20 border border-[var(--border)]/[0.06] p-3.5 btn-glass">
+        <div class="flex items-center gap-2 mb-2.5">
+          <span data-icon="folder-open" class="w-4 h-4 shrink-0 text-[var(--foreground)]/35"></span>
+          <span class="text-[11px] font-semibold text-[var(--foreground)]/35 uppercase tracking-wider">工作区</span>
+        </div>
+        <div class="flex items-center gap-1.5 mb-2">
+          <input type="text" placeholder="文件夹路径..." class="flex-1 h-8 px-2.5 rounded-md bg-[var(--secondary)]/25 border border-[var(--border)]/[0.08] text-[12px] text-[var(--foreground)]/70 placeholder:text-[var(--foreground)]/25 outline-none focus:border-[var(--brand-400)]/40 focus:bg-[var(--secondary)]/30 transition-all duration-200 btn-glass" value="/workspace/legal-cases">
+        </div>
+        <div class="flex gap-1.5 mb-2.5">
+          <button class="flex-1 h-7 rounded-md bg-[var(--secondary)]/30 hover:bg-[var(--secondary)]/50 text-[11px] text-[var(--foreground)]/60 font-medium transition-all duration-200 flex items-center justify-center gap-1 active:scale-[0.97] btn-glass">
+            <span data-icon="folder" class="w-3.5 h-3.5 shrink-0 text-[var(--foreground)]/35"></span>浏览
+          </button>
+          <button class="flex-1 h-7 rounded-md bg-[var(--secondary)]/30 hover:bg-[var(--secondary)]/50 text-[11px] text-[var(--foreground)]/60 font-medium transition-all duration-200 flex items-center justify-center gap-1 active:scale-[0.97] btn-glass">
+            <span data-icon="circle-plus" class="w-3.5 h-3.5 shrink-0 text-[var(--foreground)]/35"></span>新建
+          </button>
+          <button class="flex-1 h-7 rounded-md bg-[var(--secondary)]/30 hover:bg-[var(--secondary)]/50 text-[11px] text-[var(--foreground)]/60 font-medium transition-all duration-200 flex items-center justify-center gap-1 active:scale-[0.97] btn-glass">
+            <span data-icon="external-link" class="w-3.5 h-3.5 shrink-0 text-[var(--foreground)]/35"></span>打开
+          </button>
+        </div>
+        <div class="space-y-1">
+          <p class="text-[10px] font-semibold text-[var(--foreground)]/25 uppercase tracking-wider mb-1.5">最近工作区</p>
+          <div class="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-[var(--secondary)]/20 cursor-pointer group transition-all duration-200 btn-glass">
+            <span data-icon="folder" class="w-3.5 h-3.5 shrink-0 text-[var(--foreground)]/25 group-hover:text-[var(--foreground)]/40 transition-colors duration-200"></span>
+            <span class="text-[11px] text-[var(--foreground)]/45 group-hover:text-[var(--foreground)]/60 truncate transition-colors duration-200">民商诉讼案卷</span>
+            <span class="text-[10px] text-[var(--foreground)]/20 ml-auto shrink-0">2h</span>
+          </div>
+          <div class="flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-[var(--secondary)]/20 cursor-pointer group transition-all duration-200 btn-glass">
+            <span data-icon="folder" class="w-3.5 h-3.5 shrink-0 text-[var(--foreground)]/25 group-hover:text-[var(--foreground)]/40 transition-colors duration-200"></span>
+            <span class="text-[11px] text-[var(--foreground)]/45 group-hover:text-[var(--foreground)]/60 truncate transition-colors duration-200">常年法律顾问</span>
+            <span class="text-[10px] text-[var(--foreground)]/20 ml-auto shrink-0">1d</span>
+          </div>
+        </div>
+        <div class="mt-2.5 pt-2.5 border-t border-[var(--border)]/[0.06] flex items-center gap-1.5">
+          <span class="w-1.5 h-1.5 rounded-full bg-[var(--state-success)] shrink-0"></span>
+          <span class="text-[10px] text-[var(--foreground)]/30 truncate">本地 Markdown 已就绪</span>
+        </div>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ===== MAIN AREA ===== -->
+  <div class="flex-1 flex flex-col min-w-0">
+
+    <!-- Top Bar -->
+    <header class="h-16 shrink-0 flex items-center justify-between px-8 border-b border-[var(--border)]/[0.06] bg-[var(--background)]/80 backdrop-blur-2xl">
+      <div class="min-w-0 flex-1">
+        <h1 class="text-[17px] font-semibold text-[var(--foreground)]/90 truncate">文书起草</h1>
+        <p class="text-[12px] text-[var(--foreground)]/35 truncate mt-0.5">AI辅助智能起草法律文书</p>
+      </div>
+      <div class="flex items-center gap-2 shrink-0 ml-4">
+        <button class="h-8 px-3.5 rounded-full bg-[var(--primary)]/10 hover:bg-[var(--secondary)]/60 text-[12px] text-[var(--foreground)]/80 font-medium transition-all duration-200 hover:shadow-lg hover:shadow-[var(--border)]/[0.04] active:scale-[0.97] whitespace-nowrap btn-glass">
+          导出 .docx
+        </button>
+      </div>
+    </header>
+
+    <!-- Content Area -->
+    <main id="page-content" class="flex-1 overflow-y-auto p-8">
+
+      <!-- ===== Segmented Control ===== -->
+      <div class="flex items-center gap-0.5 mb-8 p-1 rounded-full bg-[var(--secondary)]/20 border border-[var(--border)]/[0.06] w-fit btn-glass">
+        <button id="seg-template" onclick="switchMode('template')" class="seg-btn rounded-full px-6 py-2 text-[13px] font-medium transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] bg-[var(--primary)] text-[var(--primary-foreground)]">模板起草</button>
+        <button id="seg-free" onclick="switchMode('free')" class="seg-btn rounded-full px-6 py-2 text-[13px] font-medium transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">自由起草</button>
+      </div>
+
+      <!-- ===== Template Drafting Mode ===== -->
+      <div id="mode-template" class="flex gap-6 items-stretch">
+        <!-- Left Column: Template Library -->
+        <div class="w-[40%] shrink-0 flex flex-col gap-4">
+          <div class="flex items-center gap-2">
+            <h3 class="text-[15px] font-semibold text-[var(--foreground)]/90">选择模板</h3>
+            <span class="text-[11px] text-[var(--foreground)]/30 bg-[var(--secondary)]/20 rounded-full px-2 py-0.5 btn-glass">6个模板</span>
+          </div>
+          <!-- Search -->
+          <div class="relative">
+            <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--foreground)]/30"></i>
+            <input type="text" placeholder="搜索模板名称..." class="w-full rounded-xl border border-[var(--border)] bg-[var(--input)] pl-9 pr-4 py-2.5 text-[13px] text-[var(--foreground)] placeholder-[var(--muted-foreground)] outline-none focus:ring-2 focus:ring-[var(--ring)] focus:border-transparent transition-all duration-200">
+          </div>
+          <!-- Template List -->
+          <div class="flex flex-col gap-2 overflow-y-auto flex-1 min-h-0 pr-1 no-scrollbar">
+            <div class="template-card rounded-xl border border-[var(--primary)] bg-[var(--secondary)]/25 p-4 cursor-pointer transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass" data-template="complaint">
+              <div class="flex items-start justify-between gap-2 mb-1.5">
+                <h4 class="text-[14px] font-semibold text-[var(--foreground)]/90 truncate">民事起诉状</h4>
+                <span class="shrink-0 text-[10px] text-[var(--primary)] bg-[var(--primary)]/10 rounded-full px-2 py-0.5 whitespace-nowrap">诉讼</span>
+              </div>
+              <p class="text-[12px] text-[var(--foreground)]/40 line-clamp-2">标准一审民事起诉状模板，适用于各类民商事纠纷案件</p>
+            </div>
+            <div class="template-card rounded-xl border border-[var(--border)]/[0.06] bg-[var(--accent)]/[0.03] p-4 cursor-pointer hover:bg-[var(--accent)]/[0.05] transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass" data-template="answer">
+              <div class="flex items-start justify-between gap-2 mb-1.5">
+                <h4 class="text-[14px] font-semibold text-[var(--foreground)]/80 truncate">民事答辩状</h4>
+                <span class="shrink-0 text-[10px] text-[var(--foreground)]/40 bg-[var(--secondary)]/25 rounded-full px-2 py-0.5 whitespace-nowrap btn-glass">诉讼</span>
+              </div>
+              <p class="text-[12px] text-[var(--foreground)]/35 line-clamp-2">被告提交的答辩状标准模板，包含事实抗辩与法律适用</p>
+            </div>
+            <div class="template-card rounded-xl border border-[var(--border)]/[0.06] bg-[var(--accent)]/[0.03] p-4 cursor-pointer hover:bg-[var(--accent)]/[0.05] transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass" data-template="statement">
+              <div class="flex items-start justify-between gap-2 mb-1.5">
+                <h4 class="text-[14px] font-semibold text-[var(--foreground)]/80 truncate">代理词</h4>
+                <span class="shrink-0 text-[10px] text-[var(--foreground)]/40 bg-[var(--secondary)]/25 rounded-full px-2 py-0.5 whitespace-nowrap btn-glass">诉讼</span>
+              </div>
+              <p class="text-[12px] text-[var(--foreground)]/35 line-clamp-2">庭审代理意见书模版，涵盖事实陈述与法律论证结构</p>
+            </div>
+            <div class="template-card rounded-xl border border-[var(--border)]/[0.06] bg-[var(--accent)]/[0.03] p-4 cursor-pointer hover:bg-[var(--accent)]/[0.05] transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass" data-template="legal-opinion">
+              <div class="flex items-start justify-between gap-2 mb-1.5">
+                <h4 class="text-[14px] font-semibold text-[var(--foreground)]/80 truncate">法律意见书</h4>
+                <span class="shrink-0 text-[10px] text-[var(--foreground)]/40 bg-[var(--secondary)]/25 rounded-full px-2 py-0.5 whitespace-nowrap btn-glass">非诉</span>
+              </div>
+              <p class="text-[12px] text-[var(--foreground)]/35 line-clamp-2">正式法律意见书模板，适用于尽职调查与合规分析</p>
+            </div>
+            <div class="template-card rounded-xl border border-[var(--border)]/[0.06] bg-[var(--accent)]/[0.03] p-4 cursor-pointer hover:bg-[var(--accent)]/[0.05] transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass" data-template="lawyer-letter">
+              <div class="flex items-start justify-between gap-2 mb-1.5">
+                <h4 class="text-[14px] font-semibold text-[var(--foreground)]/80 truncate">律师函</h4>
+                <span class="shrink-0 text-[10px] text-[var(--foreground)]/40 bg-[var(--secondary)]/25 rounded-full px-2 py-0.5 whitespace-nowrap btn-glass">综合</span>
+              </div>
+              <p class="text-[12px] text-[var(--foreground)]/35 line-clamp-2">正式律师函件模板，适用于权利主张与法律风险提示</p>
+            </div>
+            <div class="template-card rounded-xl border border-[var(--border)]/[0.06] bg-[var(--accent)]/[0.03] p-4 cursor-pointer hover:bg-[var(--accent)]/[0.05] transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] btn-glass" data-template="evidence-list">
+              <div class="flex items-start justify-between gap-2 mb-1.5">
+                <h4 class="text-[14px] font-semibold text-[var(--foreground)]/80 truncate">证据目录</h4>
+                <span class="shrink-0 text-[10px] text-[var(--foreground)]/40 bg-[var(--secondary)]/25 rounded-full px-2 py-0.5 whitespace-nowrap btn-glass">诉讼</span>
+              </div>
+              <p class="text-[12px] text-[var(--foreground)]/35 line-clamp-2">证据清单及证明目的说明模板，适用于庭审举证</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column: Variable Form -->
+        <div class="flex-1 flex flex-col gap-4 min-w-0">
+          <div class="flex items-center gap-2">
+            <h3 class="text-[15px] font-semibold text-[var(--foreground)]/90">模板变量填写</h3>
+            <span class="text-[11px] text-[var(--success)] bg-[var(--success)]/10 rounded-full px-2 py-0.5 whitespace-nowrap">AI 识别</span>
+          </div>
+          <!-- Variable Fields -->
+          <div class="flex-1 rounded-xl border border-[var(--border)]/[0.06] bg-[var(--accent)]/[0.02] p-6 backdrop-blur-sm flex flex-col gap-5 overflow-y-auto no-scrollbar btn-glass">
+            <div class="flex flex-col gap-1.5">
+              <label class="text-[12px] font-medium text-[var(--foreground)]/50">原告姓名</label>
+              <input type="text" placeholder="请输入原告姓名" class="w-full rounded-xl border border-[var(--border)] bg-[var(--input)] px-4 py-3 text-[14px] text-[var(--foreground)] placeholder-[var(--muted-foreground)] outline-none focus:ring-2 focus:ring-[var(--ring)] focus:border-transparent transition-all duration-200">
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label class="text-[12px] font-medium text-[var(--foreground)]/50">原告身份证号</label>
+              <input type="text" placeholder="请输入原告身份证号码" class="w-full rounded-xl border border-[var(--border)] bg-[var(--input)] px-4 py-3 text-[14px] text-[var(--foreground)] placeholder-[var(--muted-foreground)] outline-none focus:ring-2 focus:ring-[var(--ring)] focus:border-transparent transition-all duration-200">
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label class="text-[12px] font-medium text-[var(--foreground)]/50">被告姓名</label>
+              <input type="text" placeholder="请输入被告姓名/名称" class="w-full rounded-xl border border-[var(--border)] bg-[var(--input)] px-4 py-3 text-[14px] text-[var(--foreground)] placeholder-[var(--muted-foreground)] outline-none focus:ring-2 focus:ring-[var(--ring)] focus:border-transparent transition-all duration-200">
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label class="text-[12px] font-medium text-[var(--foreground)]/50">被告身份证号/统一社会信用代码</label>
+              <input type="text" placeholder="请输入被告证件号码" class="w-full rounded-xl border border-[var(--border)] bg-[var(--input)] px-4 py-3 text-[14px] text-[var(--foreground)] placeholder-[var(--muted-foreground)] outline-none focus:ring-2 focus:ring-[var(--ring)] focus:border-transparent transition-all duration-200">
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label class="text-[12px] font-medium text-[var(--foreground)]/50">诉讼请求</label>
+              <textarea rows="3" placeholder="请输入诉讼请求内容" class="w-full rounded-xl border border-[var(--border)] bg-[var(--input)] px-4 py-3 text-[14px] text-[var(--foreground)] placeholder-[var(--muted-foreground)] outline-none focus:ring-2 focus:ring-[var(--ring)] focus:border-transparent transition-all duration-200 resize-none"></textarea>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label class="text-[12px] font-medium text-[var(--foreground)]/50">事实与理由</label>
+              <textarea rows="4" placeholder="请描述案件事实与法律依据" class="w-full rounded-xl border border-[var(--border)] bg-[var(--input)] px-4 py-3 text-[14px] text-[var(--foreground)] placeholder-[var(--muted-foreground)] outline-none focus:ring-2 focus:ring-[var(--ring)] focus:border-transparent transition-all duration-200 resize-none"></textarea>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label class="text-[12px] font-medium text-[var(--foreground)]/50">管辖法院</label>
+              <input type="text" placeholder="请输入有管辖权的人民法院名称" class="w-full rounded-xl border border-[var(--border)] bg-[var(--input)] px-4 py-3 text-[14px] text-[var(--foreground)] placeholder-[var(--muted-foreground)] outline-none focus:ring-2 focus:ring-[var(--ring)] focus:border-transparent transition-all duration-200">
+            </div>
+          </div>
+          <!-- Action Buttons -->
+          <div class="flex items-center gap-3">
+            <button class="h-10 px-6 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] text-[13px] font-semibold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:shadow-lg hover:shadow-[var(--primary)]/25 hover:-translate-y-0.5 active:scale-[0.97] whitespace-nowrap">
+              AI智能填充
+            </button>
+            <button class="h-10 px-6 rounded-full bg-[var(--primary)]/10 text-[var(--foreground)]/90 text-[13px] font-medium transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:bg-[var(--accent)]/[0.16] active:scale-[0.97] whitespace-nowrap btn-glass">
+              导出 .docx
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ===== Free Drafting Mode (hidden by default) ===== -->
+      <div id="mode-free" class="hidden flex gap-6 items-stretch">
+        <!-- Left Column: Draft Parameters -->
+        <div class="w-[25%] shrink-0 flex flex-col gap-4">
+          <h3 class="text-[15px] font-semibold text-[var(--foreground)]/90">起草参数</h3>
+          <div class="flex-1 flex flex-col gap-4 rounded-xl border border-[var(--border)]/[0.06] bg-[var(--accent)]/[0.02] p-5 backdrop-blur-sm btn-glass">
+            <div class="flex flex-col gap-1.5">
+              <label class="text-[12px] font-medium text-[var(--foreground)]/50">文书类型</label>
+              <select class="w-full rounded-xl border border-[var(--border)] bg-[var(--input)] px-4 py-3 text-[14px] text-[var(--foreground)] outline-none focus:ring-2 focus:ring-[var(--ring)] focus:border-transparent transition-all duration-200 appearance-none cursor-pointer" style="background-image: url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2216%22 height=%2216%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%238e8e93%22 stroke-width=%222%22><path d=%22m6 9 6 6 6-6%22/></svg>'); background-repeat: no-repeat; background-position: right 12px center; padding-right: 36px;">
+                <option value="complaint">起诉状</option>
+                <option value="answer">答辩状</option>
+                <option value="statement">代理词</option>
+                <option value="legal-opinion">法律意见书</option>
+                <option value="contract">合同</option>
+                <option value="other">其他</option>
+              </select>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label class="text-[12px] font-medium text-[var(--foreground)]/50">当事人信息</label>
+              <textarea rows="3" placeholder="原告、被告基本信息..." class="w-full rounded-xl border border-[var(--border)] bg-[var(--input)] px-4 py-3 text-[14px] text-[var(--foreground)] placeholder-[var(--muted-foreground)] outline-none focus:ring-2 focus:ring-[var(--ring)] focus:border-transparent transition-all duration-200 resize-none"></textarea>
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label class="text-[12px] font-medium text-[var(--foreground)]/50">案由</label>
+              <input type="text" placeholder="如：买卖合同纠纷" class="w-full rounded-xl border border-[var(--border)] bg-[var(--input)] px-4 py-3 text-[14px] text-[var(--foreground)] placeholder-[var(--muted-foreground)] outline-none focus:ring-2 focus:ring-[var(--ring)] focus:border-transparent transition-all duration-200">
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label class="text-[12px] font-medium text-[var(--foreground)]/50">管辖法院</label>
+              <input type="text" placeholder="法院名称" class="w-full rounded-xl border border-[var(--border)] bg-[var(--input)] px-4 py-3 text-[14px] text-[var(--foreground)] placeholder-[var(--muted-foreground)] outline-none focus:ring-2 focus:ring-[var(--ring)] focus:border-transparent transition-all duration-200">
+            </div>
+            <div class="flex flex-col gap-1.5">
+              <label class="text-[12px] font-medium text-[var(--foreground)]/50">文书风格</label>
+              <div class="flex flex-col gap-1.5">
+                <label class="flex items-center gap-2.5 cursor-pointer group">
+                  <input type="radio" name="style" checked class="sr-only peer">
+                  <span class="w-4 h-4 rounded-full border border-[var(--border)]/20 flex items-center justify-center peer-checked:border-[var(--primary)] transition-all duration-200"><span class="w-2 h-2 rounded-full bg-[var(--primary)] opacity-0 peer-checked:opacity-100 transition-all duration-200"></span></span>
+                  <span class="text-[13px] text-[var(--foreground)]/70">正式严谨</span>
+                </label>
+                <label class="flex items-center gap-2.5 cursor-pointer group">
+                  <input type="radio" name="style" class="sr-only peer">
+                  <span class="w-4 h-4 rounded-full border border-[var(--border)]/20 flex items-center justify-center peer-checked:border-[var(--primary)] transition-all duration-200"><span class="w-2 h-2 rounded-full bg-[var(--primary)] opacity-0 peer-checked:opacity-100 transition-all duration-200"></span></span>
+                  <span class="text-[13px] text-[var(--foreground)]/70">简洁实用</span>
+                </label>
+                <label class="flex items-center gap-2.5 cursor-pointer group">
+                  <input type="radio" name="style" class="sr-only peer">
+                  <span class="w-4 h-4 rounded-full border border-[var(--border)]/20 flex items-center justify-center peer-checked:border-[var(--primary)] transition-all duration-200"><span class="w-2 h-2 rounded-full bg-[var(--primary)] opacity-0 peer-checked:opacity-100 transition-all duration-200"></span></span>
+                  <span class="text-[13px] text-[var(--foreground)]/70">详细论述</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Middle Column: AI Chat + Preview -->
+        <div class="w-[50%] shrink-0 flex flex-col gap-4 min-w-0">
+          <h3 class="text-[15px] font-semibold text-[var(--foreground)]/90">AI 对话生成</h3>
+          <!-- Chat Area -->
+          <div id="chat-area" class="flex-1 rounded-xl border border-[var(--border)]/[0.06] bg-[var(--accent)]/[0.02] backdrop-blur-sm p-4 flex flex-col gap-4 overflow-y-auto no-scrollbar min-h-0 btn-glass">
+            <!-- AI Message -->
+            <div class="flex gap-3">
+              <div class="w-8 h-8 shrink-0 rounded-lg bg-gradient-to-br from-[var(--primary)] to-[var(--brand-600)] flex items-center justify-center">
+                <span class="text-white text-[11px] font-bold">AI</span>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="rounded-2xl rounded-tl-md bg-[var(--secondary)]/20 border border-[var(--border)]/[0.06] px-4 py-3 btn-glass">
+                  <p class="text-[13px] text-[var(--foreground)]/75 leading-relaxed">您好，我是法律文书AI助手。请提供案件基本信息——当事人、案由、关键事实与诉求，我将为您起草专业法律文书。</p>
+                </div>
+                <span class="text-[10px] text-[var(--foreground)]/20 mt-1.5 ml-1 block">刚刚</span>
+              </div>
+            </div>
+            <!-- User Message -->
+            <div class="flex gap-3 justify-end">
+              <div class="flex-1 min-w-0 max-w-[80%]">
+                <div class="rounded-2xl rounded-tr-md bg-[var(--primary)]/15 border border-[var(--primary)]/20 px-4 py-3">
+                  <p class="text-[13px] text-[var(--foreground)]/85 leading-relaxed">起草一份买卖合同纠纷的民事起诉状，原告为甲公司，被告为乙公司，涉及货款拖欠120万元。</p>
+                </div>
+                <span class="text-[10px] text-[var(--foreground)]/20 mt-1.5 mr-1 block text-right">1分钟前</span>
+              </div>
+            </div>
+            <!-- AI Response -->
+            <div class="flex gap-3">
+              <div class="w-8 h-8 shrink-0 rounded-lg bg-gradient-to-br from-[var(--primary)] to-[var(--brand-600)] flex items-center justify-center">
+                <span class="text-white text-[11px] font-bold">AI</span>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="rounded-2xl rounded-tl-md bg-[var(--secondary)]/20 border border-[var(--border)]/[0.06] px-4 py-3 btn-glass">
+                  <p class="text-[13px] text-[var(--foreground)]/75 leading-relaxed">已为您生成起诉状草稿。以下是文书预览：</p>
+                  <div class="mt-3 p-3 rounded-lg bg-[var(--accent)]/[0.03] border border-[var(--border)]/[0.05] text-[13px] text-[var(--foreground)]/65 leading-relaxed font-serif btn-glass">
+                    <p class="font-semibold text-[var(--foreground)]/80 text-center mb-2">民 事 起 诉 状</p>
+                    <p><span class="text-[var(--foreground)]/40">原告：</span>甲公司，住所地：XX市XX区XX路XX号</p>
+                    <p><span class="text-[var(--foreground)]/40">法定代表人：</span>张三，职务：董事长</p>
+                    <p class="mt-1"><span class="text-[var(--foreground)]/40">被告：</span>乙公司，住所地：XX市XX区XX路XX号</p>
+                    <p><span class="text-[var(--foreground)]/40">法定代表人：</span>李四，职务：总经理</p>
+                    <p class="mt-2 font-semibold text-[var(--foreground)]/70">诉讼请求：</p>
+                    <p>1. 判令被告支付拖欠货款人民币1,200,000元；</p>
+                    <p>2. 判令被告支付逾期付款利息；</p>
+                    <p>3. 本案诉讼费用由被告承担。</p>
+                    <p class="mt-2 text-[var(--foreground)]/40 text-[11px]">...（继续生成中）</p>
+                  </div>
+                </div>
+                <span class="text-[10px] text-[var(--foreground)]/20 mt-1.5 ml-1 block">1分钟前</span>
+              </div>
+            </div>
+          </div>
+          <!-- Input Area -->
+          <div class="flex items-end gap-3">
+            <textarea id="chat-input" rows="2" placeholder="描述您的文书需求..." class="flex-1 rounded-xl border border-[var(--border)] bg-[var(--input)] px-4 py-3 text-[14px] text-[var(--foreground)] placeholder-[var(--muted-foreground)] outline-none focus:ring-2 focus:ring-[var(--ring)] focus:border-transparent transition-all duration-200 resize-none"></textarea>
+            <button onclick="sendMessage()" class="h-10 w-10 shrink-0 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:shadow-lg hover:shadow-[var(--primary)]/25 hover:-translate-y-0.5 active:scale-[0.95]">
+              <i data-lucide="send" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Right Column: Action Panel -->
+        <div class="w-[25%] shrink-0 flex flex-col gap-4">
+          <h3 class="text-[15px] font-semibold text-[var(--foreground)]/90">操作</h3>
+          <div class="flex-1 rounded-xl border border-[var(--border)]/[0.06] bg-[var(--accent)]/[0.02] p-5 backdrop-blur-sm flex flex-col gap-4 btn-glass">
+            <button class="w-full h-10 rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] text-[13px] font-semibold transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:shadow-lg hover:shadow-[var(--primary)]/25 hover:-translate-y-0.5 active:scale-[0.97] whitespace-nowrap">
+              导出 .docx
+            </button>
+            <button class="w-full h-10 rounded-full bg-[var(--primary)]/10 text-[var(--foreground)]/90 text-[13px] font-medium transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:bg-[var(--accent)]/[0.16] active:scale-[0.97] whitespace-nowrap btn-glass">
+              复制全文
+            </button>
+            <button class="w-full h-10 rounded-full bg-[var(--secondary)]/25 text-[var(--foreground)]/70 text-[13px] font-medium transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:bg-[var(--accent)]/[0.10] active:scale-[0.97] whitespace-nowrap btn-glass">
+              保存为模板
+            </button>
+            <div class="border-t border-[var(--border)]/[0.06] pt-4 mt-auto">
+              <div class="flex items-center justify-between py-1.5">
+                <span class="text-[12px] text-[var(--foreground)]/35">字数统计</span>
+                <span class="text-[13px] text-[var(--foreground)]/70 font-mono tabular-nums">1,247</span>
+              </div>
+              <div class="flex items-center justify-between py-1.5">
+                <span class="text-[12px] text-[var(--foreground)]/35">段落数</span>
+                <span class="text-[13px] text-[var(--foreground)]/70 font-mono tabular-nums">8</span>
+              </div>
+              <div class="flex items-center justify-between py-1.5">
+                <span class="text-[12px] text-[var(--foreground)]/35">预计阅读</span>
+                <span class="text-[13px] text-[var(--foreground)]/70 font-mono tabular-nums">5 分钟</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </main>
+
+  </div>
+
+</div>
+
+<script>lucide.createIcons();
+
+function switchMode(mode) {
+  const segTemplate = document.getElementById('seg-template');
+  const segFree = document.getElementById('seg-free');
+  const modeTemplate = document.getElementById('mode-template');
+  const modeFree = document.getElementById('mode-free');
+
+  if (mode === 'template') {
+    segTemplate.className = 'seg-btn rounded-full px-6 py-2 text-[13px] font-medium transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] bg-[var(--primary)] text-[var(--primary-foreground)]';
+    segFree.className = 'seg-btn rounded-full px-6 py-2 text-[13px] font-medium transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+    modeTemplate.classList.remove('hidden');
+    modeTemplate.classList.add('flex');
+    modeFree.classList.add('hidden');
+    modeFree.classList.remove('flex');
+  } else {
+    segFree.className = 'seg-btn rounded-full px-6 py-2 text-[13px] font-medium transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] bg-[var(--primary)] text-[var(--primary-foreground)]';
+    segTemplate.className = 'seg-btn rounded-full px-6 py-2 text-[13px] font-medium transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]';
+    modeFree.classList.remove('hidden');
+    modeFree.classList.add('flex');
+    modeTemplate.classList.add('hidden');
+    modeTemplate.classList.remove('flex');
+  }
+}
+
+document.querySelectorAll('.template-card').forEach(function(card) {
+  card.addEventListener('click', function() {
+    document.querySelectorAll('.template-card').forEach(function(c) {
+      c.style.borderColor = 'var(--muted)';
+      c.style.backgroundColor = 'var(--muted)';
+      var title = c.querySelector('h4');
+      if (title) title.style.color = 'var(--foreground)';
+      var tag = c.querySelector('span');
+      if (tag) {
+        tag.style.color = 'var(--muted-foreground)';
+        tag.style.backgroundColor = 'var(--muted)';
+      }
+    });
+    this.style.borderColor = 'var(--primary)';
+    this.style.backgroundColor = 'var(--muted)';
+    var selTitle = this.querySelector('h4');
+    if (selTitle) selTitle.style.color = 'var(--foreground)';
+    var selTag = this.querySelector('span');
+    if (selTag) {
+      selTag.style.color = 'var(--primary)';
+      selTag.style.backgroundColor = 'color-mix(in srgb, var(--primary) 10%, transparent)';
+    }
+  });
+});
+
+function sendMessage() {
+  var input = document.getElementById('chat-input');
+  var area = document.getElementById('chat-area');
+  var text = input.value.trim();
+  if (!text) return;
+
+  var now = new Date();
+  var time = now.getHours().toString().padStart(2,'0') + ':' + now.getMinutes().toString().padStart(2,'0');
+
+  var userMsg = document.createElement('div');
+  userMsg.className = 'flex gap-3 justify-end';
+  userMsg.innerHTML = '<div class="flex-1 min-w-0 max-w-[80%]"><div class="rounded-2xl rounded-tr-md bg-[var(--primary)]/15 border border-[var(--primary)]/20 px-4 py-3"><p class="text-[13px] text-[var(--foreground)]/85 leading-relaxed">' + text.replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</p></div><span class="text-[10px] text-[var(--foreground)]/20 mt-1.5 mr-1 block text-right">' + time + '</span></div>';
+
+  var aiMsg = document.createElement('div');
+  aiMsg.className = 'flex gap-3';
+  aiMsg.innerHTML = '<div class="w-8 h-8 shrink-0 rounded-lg bg-gradient-to-br from-[var(--primary)] to-[var(--brand-600)] flex items-center justify-center"><span class="text-white text-[11px] font-bold">AI</span></div><div class="flex-1 min-w-0"><div class="rounded-2xl rounded-tl-md bg-[var(--secondary)]/20 border border-[var(--border)]/[0.06] px-4 py-3 btn-glass"><p class="text-[13px] text-[var(--foreground)]/75 leading-relaxed">收到您的需求，正在为您生成文书草稿。请稍候查看预览结果...</p></div><span class="text-[10px] text-[var(--foreground)]/20 mt-1.5 ml-1 block">' + time + '</span></div>';
+
+  area.appendChild(userMsg);
+  area.appendChild(aiMsg);
+  input.value = '';
+  area.scrollTop = area.scrollHeight;
+}
+</script>
+
+<script>
+  /* ===== THEME TOGGLE ===== */
+  (function() {
+    var btn = document.getElementById('theme-toggle');
+    var sun = document.getElementById('theme-icon-sun');
+    var moon = document.getElementById('theme-icon-moon');
+    var label = document.getElementById('theme-label');
+    var html = document.documentElement;
+
+    function updateUI(isDark) {
+      if (isDark) {
+        sun.classList.add('hidden');
+        moon.classList.remove('hidden');
+        label.textContent = '浅色主题';
+      } else {
+        moon.classList.add('hidden');
+        sun.classList.remove('hidden');
+        label.textContent = '深色主题';
+      }
+    }
+
+    // Init from current state
+    var isDark = html.classList.contains('dark');
+    updateUI(isDark);
+
+    btn.addEventListener('click', function() {
+      html.classList.add('theme-transitioning');
+      var isDark = html.classList.contains('dark');
+      if (isDark) {
+        html.classList.remove('dark');
+        localStorage.setItem('theme-preference', 'light');
+      } else {
+        html.classList.add('dark');
+        localStorage.setItem('theme-preference', 'dark');
+      }
+      updateUI(!isDark);
+      setTimeout(function() {
+        html.classList.remove('theme-transitioning');
+      }, 500);
+    });
+
+    // Respect saved preference
+    var saved = localStorage.getItem('theme-preference');
+    if (saved === 'light' && html.classList.contains('dark')) {
+      html.classList.remove('dark');
+      updateUI(false);
+    } else if (saved === 'dark' && !html.classList.contains('dark')) {
+      html.classList.add('dark');
+      updateUI(true);
+    }
+  })();
+</script>
+</body>
+</html>

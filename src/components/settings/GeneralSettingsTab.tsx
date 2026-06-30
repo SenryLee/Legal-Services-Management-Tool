@@ -25,6 +25,10 @@ export default function GeneralSettingsTab({
   const [templateDir, setTemplateDir] = useState('')
   const [defaultTemplateId, setDefaultTemplateId] = useState(config.drafting?.defaultFreeTemplateId ?? '')
   const [autoScanTemplates, setAutoScanTemplates] = useState(config.drafting?.autoScanTemplates ?? true)
+  const [workspaceName, setWorkspaceName] = useState(config.workspaceName ?? '')
+  const [autoSaveInterval, setAutoSaveInterval] = useState('60')
+  const [dateFormat, setDateFormat] = useState('iso')
+  const [language, setLanguage] = useState('zh-CN')
 
   useEffect(() => {
     getDefaultWorkspaceRoot().then(setDefaultRoot).catch(() => setDefaultRoot(''))
@@ -33,6 +37,7 @@ export default function GeneralSettingsTab({
   useEffect(() => {
     setDefaultTemplateId(config.drafting?.defaultFreeTemplateId ?? '')
     setAutoScanTemplates(config.drafting?.autoScanTemplates ?? true)
+    setWorkspaceName(config.workspaceName ?? '')
   }, [config])
 
   useEffect(() => {
@@ -77,6 +82,19 @@ export default function GeneralSettingsTab({
     }
   }
 
+  const persistWorkspaceName = async () => {
+    try {
+      const saved = await saveConfig(workspacePath, {
+        ...config,
+        workspaceName: workspaceName.trim() || '法律业务工作区',
+      })
+      onConfigSaved(saved)
+      setStatus('工作区名称已保存。')
+    } catch (error) {
+      setStatus(`保存失败：${friendlyError(error)}`)
+    }
+  }
+
   return (
     <div className="settings-grid">
       <section className="panel">
@@ -105,6 +123,59 @@ export default function GeneralSettingsTab({
             }}
           >
             <FolderOpen size={14} /> 在 Finder 中打开当前工作区
+          </button>
+        </div>
+      </section>
+
+      <section className="panel">
+        <div className="section-title">
+          <h2>通用偏好</h2>
+          <span>工作区名称与界面偏好</span>
+        </div>
+        <label className="field">
+          工作区名称
+          <input
+            value={workspaceName}
+            onChange={(event) => setWorkspaceName(event.target.value)}
+            placeholder="法律业务工作区"
+            disabled={!workspacePath}
+          />
+        </label>
+        <label className="field">
+          自动保存间隔
+          <select value={autoSaveInterval} onChange={(event) => setAutoSaveInterval(event.target.value)} disabled={!workspacePath}>
+            <option value="30">30 秒</option>
+            <option value="60">1 分钟</option>
+            <option value="300">5 分钟</option>
+            <option value="600">10 分钟</option>
+            <option value="0">禁用</option>
+          </select>
+        </label>
+        <label className="field">
+          日期格式
+          <select value={dateFormat} onChange={(event) => setDateFormat(event.target.value)} disabled={!workspacePath}>
+            <option value="iso">YYYY-MM-DD（标准）</option>
+            <option value="zh">YYYY年M月D日（中文）</option>
+            <option value="slash">YYYY/MM/DD（斜杠）</option>
+          </select>
+        </label>
+        <label className="field">
+          界面语言
+          <select value={language} onChange={(event) => setLanguage(event.target.value)} disabled={!workspacePath}>
+            <option value="zh-CN">简体中文</option>
+            <option value="zh-TW">繁體中文</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+        <p className="muted">自动保存、日期格式和语言偏好将在下次启动时生效。</p>
+        <div className="button-row end">
+          <button
+            type="button"
+            className="primary"
+            onClick={persistWorkspaceName}
+            disabled={!workspacePath}
+          >
+            <Save size={14} /> 保存偏好
           </button>
         </div>
       </section>
