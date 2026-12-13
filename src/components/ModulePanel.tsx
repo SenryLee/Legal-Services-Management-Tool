@@ -55,6 +55,7 @@ interface Props {
   aiSettings: AISettings
   onConfigureAi: () => void
   onOpenReference: (target: RelationTarget) => void
+  onOpenCase?: (record: RecordSummary) => void
   intent?: { action: 'create' | 'edit'; id?: string }
   onDirtyChange?: (dirty: boolean) => void
 }
@@ -314,7 +315,8 @@ export default function ModulePanel(props: Props) {
                 {pagedRecords.map((record) => (
                   <tr key={record.path ?? record.id}>
                     <td>
-                      <button className="ledger-title" title={record.title} disabled={busy || !record.path} onClick={() => edit(record)}>
+                      <button className="ledger-title" title={record.title} disabled={busy || !record.path}
+                        onClick={() => (isCase && props.onOpenCase ? props.onOpenCase(record) : edit(record))}>
                         <strong>{record.title}</strong><small>{record.id}</small>
                       </button>
                     </td>

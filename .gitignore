@@ -38,3 +38,7 @@ release/
 .playwright-mcp/
 .claude/
 .superpowers/
+
+# 会话工具目录
+.v2c/
+.zcode/

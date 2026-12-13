@@ -690,11 +690,7 @@ pub fn drafting_save_draft(
             let _ = fs::remove_file(path);
             return Err(e.to_string());
         }
-        return Ok(path
-            .strip_prefix(&root)
-            .map_err(|e| e.to_string())?
-            .to_string_lossy()
-            .replace('\\', "/"));
+        return Ok(crate::workspace::relative_path(&root, &path).replace('\\', "/"));
     }
     Err("同名草稿过多，未覆盖原文件。".into())
 }

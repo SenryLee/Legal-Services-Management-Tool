@@ -246,7 +246,11 @@ pub fn scan_records(
             if let Err(message) = visit(entry.path()) {
                 diagnostics.push(record_diagnostic(root, entry.path(), message));
             }
-        } else if entry.depth() <= 4 && has_business_header(entry.path()) {
+        } else if entry.depth() <= 4
+            && has_business_header(entry.path())
+            // 已登记或已解除链接的项目文件夹不算“放错位置”。
+            && !crate::projects::is_managed_path(root, entry.path())
+        {
             diagnostics.push(record_diagnostic(root, entry.path(),
                 "此 Markdown 含业务编号和模块，但不在标准记录位置，未计入台账。请核对原件和所属目录后重读 MD。"));
         }
@@ -291,14 +295,16 @@ fn has_business_header(path: &Path) -> bool {
 
 pub fn read_record(root: &Path, relative: &str) -> AppResult<RecordSummary> {
     let path = safe_join_relative(root, relative)?;
-    if !is_standard_record_path(root, &path) {
+    if !is_standard_record_path(root, &path) && !crate::projects::is_linked_file(root, &path) {
         return Err("请选择标准工作区内的业务记录。".into());
     }
     let raw = fs::read_to_string(&path).map_err(stringify)?;
-    parse_record(root, &path, &raw)
+    parse_record(root, &path, &raw, relative)
 }
 
-pub fn parse_record(root: &Path, path: &Path, raw: &str) -> AppResult<RecordSummary> {
+/// key 是这条记录的路径键（工作区相对路径或 `@id/…`），由调用方明确给出，
+/// 避免工作区外的文件回退成绝对路径字符串。
+pub fn parse_record(root: &Path, path: &Path, raw: &str, key: &str) -> AppResult<RecordSummary> {
     let (frontmatter, body) =
         split_frontmatter(raw).ok_or("缺少或未闭合 YAML frontmatter，记录未被读取。")?;
     let value: Value = serde_yaml::from_str(frontmatter)
@@ -311,7 +317,10 @@ pub fn parse_record(root: &Path, path: &Path, raw: &str) -> AppResult<RecordSumm
         .get("module")
         .and_then(Value::as_str)
         .map(String::from)
-        .unwrap_or_else(|| infer_module_from_path(path.strip_prefix(root).unwrap_or(path)));
+        .unwrap_or_else(|| {
+            crate::projects::module_for_key(root, key)
+                .unwrap_or_else(|| infer_module_from_path(Path::new(key)))
+        });
     let id = fields
         .get("id")
         .and_then(Value::as_str)
@@ -331,11 +340,7 @@ pub fn parse_record(root: &Path, path: &Path, raw: &str) -> AppResult<RecordSumm
     let title = title_from_fields(&fields, &id);
     let status = status_from_fields(&fields);
     let date = date_from_fields(&fields);
-    let relative = path
-        .strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .to_string();
+    let relative = key.to_string();
 
     Ok(RecordSummary {
         id,
@@ -358,7 +363,12 @@ fn record_diagnostic(root: &Path, path: &Path, message: impl Into<String>) -> Wo
     }
 }
 
+/// 路径 → 工作区相对键。已登记的项目文件夹优先映射成 `@id/…`，
+/// 这样工作区内的登记文件夹和外部文件夹用同一套键。
 pub fn relative_path(root: &Path, path: &Path) -> String {
+    if let Some(key) = crate::projects::linked_key(root, path) {
+        return key;
+    }
     path.strip_prefix(root)
         .unwrap_or(path)
         .to_string_lossy()
@@ -415,8 +425,29 @@ pub fn safe_join_relative(root: &Path, relative: &str) -> AppResult<PathBuf> {
     {
         return Err("只能访问工作区内的相对路径。".into());
     }
-    let mut joined = root.to_path_buf();
-    for part in path.components() {
+    // `@id/…` 指向登记过的项目文件夹：文件留在原地，位置记在登记表里。
+    let mut parts = path.components();
+    let mut joined = match parts.next() {
+        Some(first) => {
+            let name = first.as_os_str().to_string_lossy();
+            if let Some(link_id) = name.strip_prefix('@') {
+                let dir = crate::projects::link_dir(root, link_id)?;
+                if dir.is_symlink() {
+                    return Err("项目文件夹不能是符号链接。".into());
+                }
+                dir
+            } else {
+                let mut joined = root.to_path_buf();
+                joined.push(first);
+                if joined.is_symlink() {
+                    return Err("请勿通过符号链接访问工作区记录。".into());
+                }
+                joined
+            }
+        }
+        None => root.to_path_buf(),
+    };
+    for part in parts {
         joined.push(part);
         if joined.is_symlink() {
             return Err("请勿通过符号链接访问工作区记录。".into());

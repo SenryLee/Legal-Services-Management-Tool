@@ -392,11 +392,7 @@ fn import_source(
 }
 
 fn relative_path(root: &Path, path: &Path) -> AppResult<String> {
-    Ok(path
-        .strip_prefix(root)
-        .map_err(stringify)?
-        .to_string_lossy()
-        .replace('\\', "/"))
+    Ok(crate::workspace::relative_path(root, path).replace('\\', "/"))
 }
 
 #[tauri::command]

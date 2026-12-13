@@ -24,7 +24,10 @@ pub struct RecordChanges {
     pub trash_id: Option<String>,
 }
 
-fn write_locked<T>(root: &Path, run: impl FnOnce(&mut Index) -> AppResult<T>) -> AppResult<T> {
+pub(crate) fn write_locked<T>(
+    root: &Path,
+    run: impl FnOnce(&mut Index) -> AppResult<T>,
+) -> AppResult<T> {
     with_index(root, |index| {
         let lock = fs::OpenOptions::new()
             .create(true)
@@ -93,6 +96,18 @@ fn retire(root: &Path, index: &Index, records: &[RecordSummary]) -> AppResult<St
 
 // 分配后先落盘。中断可产生空号，不能把旧编号或孤立附件交给另一记录。
 fn allocate(root: &Path, index: &Index, module: &str, year: &str) -> AppResult<(String, PathBuf)> {
+    let id = allocate_id(root, index, module, year)?;
+    let target = record_path(root, module, year, &id)?;
+    Ok((id, target))
+}
+
+/// 只分配编号；项目文件夹等自定义位置的落点由调用方决定。
+pub(crate) fn allocate_id(
+    root: &Path,
+    index: &Index,
+    module: &str,
+    year: &str,
+) -> AppResult<String> {
     if year.len() != 4 || !year.bytes().all(|n| n.is_ascii_digit()) {
         return Err("业务日期年份无效，请检查日期。".into());
     }
@@ -109,7 +124,7 @@ fn allocate(root: &Path, index: &Index, module: &str, year: &str) -> AppResult<(
     let (path, mut sequences) = sequences(root, index)?;
     let key = format!("{}-{}", prefix, year);
     let next = sequences.entry(key.clone()).or_default();
-    let result = loop {
+    let id = loop {
         *next = next.checked_add(1).ok_or("记录编号已用尽。")?;
         let id = format!("{}-{:04}", key, next);
         let target = record_path(root, module, year, &id)?;
@@ -124,11 +139,11 @@ fn allocate(root: &Path, index: &Index, module: &str, year: &str) -> AppResult<(
             && !occupied.try_exists().map_err(stringify)?
             && !dir.try_exists().map_err(stringify)?
         {
-            break (id, target);
+            break id;
         }
     };
     write_json(&path, &sequences)?;
-    Ok(result)
+    Ok(id)
 }
 
 fn validate(index: &Index, module: &str, fields: &Map<String, Value>) -> AppResult<()> {
@@ -217,13 +232,14 @@ impl Write {
     fn prepare(
         root: &Path,
         target: PathBuf,
+        key: &str,
         fields: &Map<String, Value>,
         body: &str,
         old: Option<&RecordSummary>,
     ) -> AppResult<Self> {
         let previous = if let Some(old) = old {
             let raw = fs::read_to_string(&target).map_err(stringify)?;
-            if parse_record(root, &target, &raw)?.revision != old.revision {
+            if parse_record(root, &target, &raw, key)?.revision != old.revision {
                 return Err(format!("{} 已被外部修改，请重读 MD。", target.display()));
             }
             Some(raw)
@@ -234,7 +250,7 @@ impl Write {
             None
         };
         let content = render_markdown(fields, body)?;
-        let record = parse_record(root, &target, &content)?;
+        let record = parse_record(root, &target, &content, key)?;
         Ok(Self {
             target,
             content,
@@ -374,7 +390,11 @@ fn reconcile_events(
         fields.insert("event_type".into(), kind.into());
         fields.insert("title".into(), title.into());
         if old.is_none_or(|event| event.fields != fields) {
-            writes.push(Write::prepare(root, target, &fields, &body, old)?);
+            let key = match &original {
+                Some(record) => record.path.clone().unwrap_or_default(),
+                None => relative_path(root, &target),
+            };
+            writes.push(Write::prepare(root, target, &key, &fields, &body, old)?);
         }
     }
     Ok(())
@@ -451,24 +471,49 @@ fn persist(root: &Path, index: &mut Index, main: Write) -> AppResult<RecordChang
 pub fn create(
     root: &Path,
     module: &str,
+    fields: Map<String, Value>,
+    body: String,
+) -> AppResult<RecordChanges> {
+    create_at(root, module, fields, body, None, true)
+}
+
+/// 在指定目录（工作区内外的项目文件夹）建档；dir 为 None 时落在标准位置。
+/// skeleton 控制诉讼项目是否生成卷宗骨架：新建文件夹时生成，沿用已有文件夹时不生成。
+pub(crate) fn create_at(
+    root: &Path,
+    module: &str,
     mut fields: Map<String, Value>,
     body: String,
+    dir: Option<&Path>,
+    skeleton: bool,
 ) -> AppResult<RecordChanges> {
     write_locked(root, |index| {
         validate(index, module, &fields)?;
-        let (id, target) = allocate(root, index, module, &record_year(&fields))?;
+        let year = record_year(&fields);
+        let id = allocate_id(root, index, module, &year)?;
         fields.insert("title".into(), title_from_fields(&fields, &id).into());
         fields.insert("module".into(), module.into());
-        fields.insert("id".into(), id.into());
+        fields.insert("id".into(), id.clone().into());
+        let target = match dir {
+            Some(dir) => {
+                let target = dir.join("index.md");
+                if target.try_exists().map_err(stringify)? {
+                    return Err(format!("档案已存在，不覆盖：{}", target.display()));
+                }
+                target
+            }
+            None => record_path(root, module, &year, &id)?,
+        };
+        let key = relative_path(root, &target);
         let body = if module == "litigation" {
             litigation_organizer::render_litigation_index_body(&fields, &body)
         } else {
             body
         };
-        let main = Write::prepare(root, target, &fields, &body, None)?;
+        let main = Write::prepare(root, target, &key, &fields, &body, None)?;
         if matches!(module, "litigation" | "non_litigation") {
             let parent = main.target.parent().unwrap();
-            if module == "litigation" {
+            if module == "litigation" && skeleton {
                 litigation_organizer::ensure_litigation_case_skeleton(parent, &fields)?;
             }
             for dir in ["notes", "attachments", "events"] {
@@ -535,6 +580,7 @@ pub fn update(
         let main = Write::prepare(
             root,
             safe_join_relative(root, path)?,
+            path,
             &fields,
             &body,
             Some(&old),
@@ -546,6 +592,17 @@ pub fn update(
 pub fn delete(root: &Path, path: &str, revision: Option<&str>) -> AppResult<RecordChanges> {
     write_locked(root, |index| {
         let source = existing(root, index, path, revision)?;
+        // 工作区外的登记项目：只解除链接，文件夹与文件原地保留。
+        if crate::projects::is_link_key(source.path.as_deref().unwrap_or("")) {
+            let link_id = source
+                .path
+                .as_deref()
+                .unwrap_or_default()
+                .strip_prefix('@')
+                .and_then(|rest| rest.split('/').next())
+                .unwrap_or_default();
+            return unlink_locked(root, index, link_id);
+        }
         let mut records = vec![source.clone()];
         for linked in linked(index, &source) {
             records.push(existing(
@@ -569,6 +626,42 @@ pub fn restore(root: &Path, trash_id: &str) -> AppResult<RecordChanges> {
     })
 }
 
+/// 解除项目链接：外部文件夹与文件原地保留，自动日程照常回收。
+pub(crate) fn unlink_locked(
+    root: &Path,
+    index: &mut Index,
+    link_id: &str,
+) -> AppResult<RecordChanges> {
+    let key = format!("@{}/index.md", link_id);
+    let source = index
+        .records()
+        .find(|record| record.path.as_deref() == Some(key.as_str()))
+        .cloned();
+    crate::projects::remove_link(root, link_id)?;
+    let mut removed = Vec::new();
+    let mut retired = Vec::new();
+    if let Some(source) = source {
+        removed.push(source.id.clone());
+        for event in linked(index, &source) {
+            retired.push(existing(
+                root,
+                index,
+                event.path.as_deref().unwrap(),
+                event.revision.as_deref(),
+            )?);
+        }
+    }
+    if !retired.is_empty() {
+        retire(root, index, &retired)?;
+    }
+    removed.extend(retired.iter().map(|record| record.id.clone()));
+    Ok(index.apply(Vec::new(), removed))
+}
+
+pub fn unlink_project(root: &Path, link_id: &str) -> AppResult<RecordChanges> {
+    write_locked(root, |index| unlink_locked(root, index, link_id))
+}
+
 #[test]
 fn interrupted_calendar_batch_preserves_external_edits_and_both_versions() {
     let vault = crate::record_tests::Vault::new();
@@ -588,7 +681,8 @@ fn interrupted_calendar_batch_preserves_external_edits_and_both_versions() {
     changed.insert("delivery_deadline".into(), "2026-12-19".into());
     // 始终使用生产路径准备改期及清单，模拟第一份文件替换后退出，未执行提交清理。
     with_index(root, |index| {
-        let main = Write::prepare(root, target.clone(), &changed, "更新稿", Some(source))?;
+        let key = source.path.clone().unwrap();
+        let main = Write::prepare(root, target.clone(), &key, &changed, "更新稿", Some(source))?;
         let mut writes = Vec::new();
         reconcile_events(root, index, &main.record, &mut writes, &mut Vec::new())?;
         writes.insert(0, main);

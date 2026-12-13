@@ -384,7 +384,7 @@ pub fn execute_litigation_case_actions(
     })
 }
 
-fn resolve_litigation_case_root(root: &Path, record_path: &str) -> AppResult<PathBuf> {
+pub(crate) fn resolve_litigation_case_root(root: &Path, record_path: &str) -> AppResult<PathBuf> {
     let index_path = safe_join_relative(root, record_path.trim())?;
     if !index_path.exists() {
         return Err(format!("诉讼记录不存在：{}", record_path));

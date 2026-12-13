@@ -173,7 +173,7 @@
 
 /* --- 3. Interactive Physics Transform & Color-Preserving Press Glow --- */
 /* Applied globally to buttons & summaries driven by LiquidGlassProvider */
-button:not(.ledger-title):not(.ledger-reference):not(.reference-chip):not(.agenda-row):not(.record-line):not(.invoice-link):not(.note-card):not(.draft-select):not(.calendar-day):not(.search-result),
+button:not(.ledger-title):not(.ledger-reference):not(.reference-chip):not(.agenda-row):not(.record-line):not(.invoice-link):not(.note-card):not(.draft-select):not(.calendar-day):not(.search-result):not(.project-row):not(.tree-add):not(.file-row),
 .ledger-export > summary {
   position: relative;
   overflow: hidden;
@@ -183,7 +183,7 @@ button:not(.ledger-title):not(.ledger-reference):not(.reference-chip):not(.agend
 }
 
 /* Press-point LIGHT + GLOW specular bloom — strictly invisible on hover! */
-button:not(.ledger-title):not(.ledger-reference):not(.reference-chip):not(.agenda-row):not(.record-line):not(.invoice-link):not(.note-card):not(.draft-select):not(.calendar-day):not(.search-result)::after,
+button:not(.ledger-title):not(.ledger-reference):not(.reference-chip):not(.agenda-row):not(.record-line):not(.invoice-link):not(.note-card):not(.draft-select):not(.calendar-day):not(.search-result):not(.project-row):not(.tree-add):not(.file-row)::after,
 .ledger-export > summary::after {
   content: "";
   position: absolute;

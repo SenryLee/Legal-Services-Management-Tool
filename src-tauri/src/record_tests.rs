@@ -552,6 +552,7 @@ fn blank_fields_fall_through_to_business_date_title_and_status() {
         &vault.0,
         &vault.0.join("invoices/2027/INV-2027-0001.md"),
         &raw,
+        "invoices/2027/INV-2027-0001.md",
     )
     .unwrap();
     assert_eq!(record.title, "有效名称");

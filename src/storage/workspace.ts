@@ -64,6 +64,7 @@ const browserDemoSnapshot = (path: string): WorkspaceSnapshot => {
     { module: 'non_litigation', fields: { title: '股权激励协议审查', client_name: '上海岚山科技有限公司', business_type: '合同审查', subject: '股权激励协议、授予通知书、离职回购条款', received_at: '2026-04-16', delivery_deadline: '2026-04-29', review_round: 1, status: '办理中' }, body: '重点关注回购价格、竞业限制和个人所得税安排。' },
     { module: 'non_litigation', fields: { title: '数据合规整改方案', client_name: '北京华诚医药股份有限公司', business_type: '专项服务', subject: '出境数据合规、患者数据本地化整改', received_at: '2026-04-08', delivery_deadline: '2026-05-15', review_round: 2, status: '待客户反馈' }, body: '已交付第一轮整改建议，等待客户内部讨论反馈。' },
     { module: 'non_litigation', fields: { title: '婚前财产协议起草', client_name: '王某（个人）', business_type: '法律咨询', subject: '婚前财产范围、债务隔离、过户安排', received_at: '2026-04-20', delivery_deadline: '2026-04-30', review_round: 1, status: '办理中' }, body: '交付前确认双方的财产清单。' },
+    { module: 'non_litigation', fields: { title: '老厂改制尽调归档', client_name: '某老厂改制工作组', business_type: '专项服务', subject: '改制尽调底稿、批复文件', received_at: '2025-11-20', delivery_deadline: '2025-12-31', review_round: 3, status: '已结案' }, body: '已随年度归档移出工作区，保留链接便于查阅。' },
     { module: 'invoice', fields: { title: '岚山顾问费 - Q2 首款', client_name: '上海岚山科技有限公司', contract_title: '常年法律顾问合同', receivable_amount: 60000, paid_amount: 60000, invoice_status: '已开票', invoice_no: '20260401001', invoice_date: '2026-04-01' }, body: '顾问费已收已开。' },
     { module: 'invoice', fields: { title: '华诚股权激励 - 首期款', client_name: '北京华诚医药股份有限公司', contract_title: '股权激励项目专项法律服务合同', receivable_amount: 60000, paid_amount: 60000, invoice_status: '未开票', invoice_no: '', invoice_date: '' }, body: '客户已付款，等待开票指示。' },
     { module: 'invoice', fields: { title: '王某 IP 委托 - 一次性律师费', client_name: '王某（个人）', contract_title: '知识产权事务委托合同', receivable_amount: 30000, paid_amount: 30000, invoice_status: '已开票', invoice_no: '20260405002', invoice_date: '2026-04-05' }, body: '一次性收款，发票已开。' },
@@ -105,6 +106,14 @@ const browserDemoSnapshot = (path: string): WorkspaceSnapshot => {
       body: seed.body,
     }
   })
+
+  // 演示带 1 个工作区外项目：路径用 @p1 链接键，登记表结构与 storage/projects.ts 的 DemoRegistry 保持一致。
+  const archived = records.find(record => record.title === '老厂改制尽调归档')
+  if (archived) archived.path = '@p1/index.md'
+  localStorage.setItem('legalbiz-demo-projects:' + path, JSON.stringify({
+    nextId: 1,
+    links: [{ id: 'p1', dir: '/档案柜/2025归档/老厂改制尽调归档', module: 'non_litigation', name: '老厂改制尽调归档', addedAt: '2025-12-30' }],
+  }))
 
   const snapshot = {
     workspacePath: path,

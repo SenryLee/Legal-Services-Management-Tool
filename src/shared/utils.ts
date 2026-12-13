@@ -1,4 +1,4 @@
-import { closedTaskStatuses, todayIso } from './constants'
+import { closedTaskStatuses, todayIso } from './constants.ts'
 
 export const friendlyError = (error: unknown): string => {
   if (error instanceof Error) return error.message

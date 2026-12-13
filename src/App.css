@@ -9,7 +9,7 @@
 .app-shell {
   height: 100dvh;
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-columns: 264px minmax(0, 1fr);
   background:
     radial-gradient(640px 380px at 88% 0%, rgba(200, 140, 75, 0.11), transparent 68%),
     radial-gradient(540px 360px at 14% 100%, rgba(201, 42, 38, 0.055), transparent 72%),
@@ -70,6 +70,19 @@
   flex: 1;
   overflow: auto;
   padding: 4px 0 8px;
+}
+
+/* 新外壳：主导航与工具组固定高度，项目文件夹树占据中部滚动区。 */
+.sidebar nav.primary-nav,
+.sidebar nav.tools-nav {
+  flex: 0 0 auto;
+  overflow: visible;
+  padding: 4px 0 0;
+}
+
+.sidebar nav.primary-nav h3,
+.sidebar nav.tools-nav h3 {
+  margin-top: 10px;
 }
 
 .sidebar h3 {

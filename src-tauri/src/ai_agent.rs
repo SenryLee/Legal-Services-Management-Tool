@@ -69,6 +69,19 @@ pub struct ArchiveExecuteResult {
 
 /// Execute a single tool call and return the result.
 fn execute_tool(tool_call: &ToolCall, workspace_root: &str) -> Result<ToolResult, String> {
+    execute_tool_impl(tool_call, workspace_root, false)
+}
+
+/// 确认后的执行：提案类工具真正落盘。
+fn execute_tool_apply(tool_call: &ToolCall, workspace_root: &str) -> Result<ToolResult, String> {
+    execute_tool_impl(tool_call, workspace_root, true)
+}
+
+fn execute_tool_impl(
+    tool_call: &ToolCall,
+    workspace_root: &str,
+    apply: bool,
+) -> Result<ToolResult, String> {
     let root = Path::new(workspace_root);
     let result = match tool_call.name.as_str() {
         "list_dir" | "agent_list_dir" => {
@@ -150,6 +163,25 @@ fn execute_tool(tool_call: &ToolCall, workspace_root: &str) -> Result<ToolResult
                 .ok_or_else(|| "缺少参数: field_value".to_string())?;
             case_tools::update_record_field_impl(root, record_id, field_key, field_value)
         }
+        "propose_record_changes" => {
+            let record_id = tool_call
+                .arguments
+                .get("record_id")
+                .and_then(|v| v.as_str())
+                .ok_or_else(|| "缺少参数: record_id".to_string())?;
+            let changes = tool_call
+                .arguments
+                .get("field_changes")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let body_append = tool_call
+                .arguments
+                .get("body_append")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            propose_changes(root, record_id, &changes, body_append, apply)
+        }
         _ => Err(format!("未知工具: {}", tool_call.name)),
     };
 
@@ -171,8 +203,114 @@ fn execute_tool(tool_call: &ToolCall, workspace_root: &str) -> Result<ToolResult
 fn is_dangerous_tool(name: &str) -> bool {
     matches!(
         name,
-        "move_file" | "agent_move_file" | "update_record_field" | "agent_update_record_field"
+        "move_file"
+            | "agent_move_file"
+            | "update_record_field"
+            | "agent_update_record_field"
+            | "propose_record_changes"
     )
+}
+
+/// 台账改动提案：预览模式只校验和汇总，确认（apply）后走正式的记录更新。
+fn propose_changes(
+    root: &Path,
+    record_id: &str,
+    changes: &[serde_json::Value],
+    body_append: &str,
+    apply: bool,
+) -> Result<String, String> {
+    if changes.is_empty() && body_append.trim().is_empty() {
+        return Err("提案里没有任何改动。".into());
+    }
+    let record = crate::workspace::record_by_id(root, record_id)?;
+    let mut fields = record.fields.clone();
+    let mut summary = Vec::new();
+    for change in changes {
+        let key = change
+            .get("field_key")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "field_changes 里缺少 field_key。".to_string())?;
+        if matches!(
+            key,
+            "id" | "module" | "source_record_id" | "source_field" | "_inbox_id"
+        ) {
+            return Err(format!(
+                "字段 {} 属于记录身份或关联来源，不能由助手修改。",
+                key
+            ));
+        }
+        let value = change
+            .get("value")
+            .cloned()
+            .unwrap_or(serde_json::Value::String(String::new()));
+        let old = fields
+            .get(key)
+            .map(crate::workspace::value_to_string)
+            .unwrap_or_default();
+        let new = crate::workspace::value_to_string(&value);
+        fields.insert(key.to_string(), value);
+        summary.push(serde_json::json!({
+            "field": key,
+            "from": old,
+            "to": new,
+            "reason": change.get("reason").and_then(|v| v.as_str()).unwrap_or(""),
+        }));
+    }
+    if !apply {
+        return Ok(serde_json::to_string(&serde_json::json!({
+            "status": "proposed",
+            "record_id": record_id,
+            "title": record.title,
+            "changes": summary,
+            "body_append": body_append,
+            "note": "已生成提案，等待用户确认后写入。"
+        }))
+        .unwrap_or_default());
+    }
+    let mut body = record.body.clone().unwrap_or_default();
+    if !body_append.trim().is_empty() {
+        if !body.ends_with('\n') {
+            body.push('\n');
+        }
+        body.push_str(&format!(
+            "\n## 助手记录 {}\n\n{}\n",
+            chrono::Local::now().format("%Y-%m-%d %H:%M"),
+            body_append.trim()
+        ));
+    }
+    crate::records::update(
+        root,
+        record.path.as_deref().ok_or("记录缺少路径。")?,
+        &record.module,
+        fields,
+        body,
+        record.revision.as_deref(),
+    )?;
+    crate::record_index::with_index(root, |index| {
+        index.require_snapshot = true;
+        Ok(())
+    })?;
+    let applied: Vec<String> = summary
+        .iter()
+        .map(|item| {
+            format!(
+                "{}：{} → {}",
+                item["field"].as_str().unwrap_or(""),
+                item["from"].as_str().unwrap_or(""),
+                item["to"].as_str().unwrap_or("")
+            )
+        })
+        .collect();
+    Ok(format!(
+        "已写入 {}（{}）{}。",
+        record_id,
+        applied.join("；"),
+        if body_append.trim().is_empty() {
+            ""
+        } else {
+            "，并追加办案记录"
+        }
+    ))
 }
 
 /// Build assistant message with tool calls (OpenAI format).
@@ -942,4 +1080,199 @@ fn truncate_str(text: &str, max: usize) -> String {
         s.push('…');
         s
     }
+}
+
+// ---------------------------------------------------------------------------
+// Sessions — 会话状态保存在 Rust 侧，前端只持会话号
+// ---------------------------------------------------------------------------
+
+pub struct AgentSessions {
+    inner: std::sync::Mutex<std::collections::HashMap<String, SessionData>>,
+}
+
+#[derive(Clone)]
+struct SessionData {
+    messages: Vec<serde_json::Value>,
+    workspace_root: String,
+    tools: Vec<ToolDefinition>,
+    step_count: usize,
+    max_steps: usize,
+    require_confirmation: bool,
+    pending_actions: Vec<ToolCall>,
+}
+
+impl Default for AgentSessions {
+    fn default() -> Self {
+        Self {
+            inner: std::sync::Mutex::new(std::collections::HashMap::new()),
+        }
+    }
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionStart {
+    pub session_id: String,
+    pub skills_loaded: Vec<String>,
+}
+
+fn new_session_id() -> String {
+    static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    format!(
+        "s-{}-{}",
+        chrono::Local::now().format("%Y%m%d%H%M%S%f"),
+        SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
+}
+
+fn take_session(sessions: &AgentSessions, session_id: &str) -> Result<SessionData, String> {
+    sessions
+        .inner
+        .lock()
+        .map_err(crate::workspace::stringify)?
+        .get(session_id)
+        .cloned()
+        .ok_or_else(|| "会话不存在或已结束，请重新开始对话。".to_string())
+}
+
+fn put_session(sessions: &AgentSessions, session_id: &str, state: AgentState) -> Result<(), String> {
+    let data = SessionData {
+        messages: state.messages,
+        workspace_root: state.workspace_root,
+        tools: state.tools,
+        step_count: state.step_count,
+        max_steps: state.max_steps,
+        require_confirmation: state.require_confirmation,
+        pending_actions: state.pending_actions,
+    };
+    sessions
+        .inner
+        .lock()
+        .map_err(crate::workspace::stringify)?
+        .insert(session_id.to_string(), data);
+    Ok(())
+}
+
+/// 开始一个会话：后端组装系统提示（含已启用技能与项目上下文）和工具清单。
+#[tauri::command]
+pub fn agent_session_start(
+    workspace_root: String,
+    project_path: Option<String>,
+    selected_skills: Vec<String>,
+    state: tauri::State<AgentSessions>,
+) -> crate::AppResult<SessionStart> {
+    let root = crate::normalize_workspace_path_public(&workspace_root)?;
+    if !crate::workspace::is_initialized_workspace(&root) {
+        return Err("请先打开工作区。".into());
+    }
+    let prompt =
+        crate::skills::compose_system_prompt(&root, project_path.as_deref(), &selected_skills)?;
+    let skills_loaded = crate::skills::enabled_skill_ids(&root, true, &selected_skills);
+    let session_id = new_session_id();
+    state
+        .inner
+        .lock()
+        .map_err(crate::workspace::stringify)?
+        .insert(
+            session_id.clone(),
+            SessionData {
+                messages: vec![serde_json::json!({
+                    "role": "system",
+                    "content": prompt,
+                })],
+                workspace_root: root.to_string_lossy().into(),
+                tools: crate::skills::tool_definitions(),
+                step_count: 0,
+                max_steps: 20,
+                require_confirmation: true,
+                pending_actions: Vec::new(),
+            },
+        );
+    Ok(SessionStart {
+        session_id,
+        skills_loaded,
+    })
+}
+
+/// 发送一条消息并运行助手循环。
+#[tauri::command]
+pub async fn agent_session_send(
+    session_id: String,
+    content: String,
+    app_handle: tauri::AppHandle,
+    state: tauri::State<'_, AgentSessions>,
+) -> Result<AgentRunResult, String> {
+    let settings = ai::request_settings(&app_handle)?;
+    let session = take_session(&state, &session_id)?;
+    let root = Path::new(&session.workspace_root).to_path_buf();
+    if !crate::workspace::is_initialized_workspace(&root) {
+        return Err("工作区已移动或关闭，请重新开始对话。".into());
+    }
+    let mut messages = session.messages;
+    messages.push(serde_json::json!({
+        "role": "user",
+        "content": content,
+    }));
+    let result = run_agent_loop(
+        settings,
+        messages,
+        session.tools.clone(),
+        session.workspace_root.clone(),
+        session.step_count,
+        session.max_steps,
+        session.require_confirmation,
+    )
+    .await?;
+    put_session(&state, &session_id, result.agent_state.clone())?;
+    Ok(result)
+}
+
+/// 确认或拒绝待确认的提案，然后继续助手循环。
+#[tauri::command]
+pub async fn agent_session_confirm(
+    session_id: String,
+    confirmed: bool,
+    app_handle: tauri::AppHandle,
+    state: tauri::State<'_, AgentSessions>,
+) -> Result<AgentRunResult, String> {
+    let settings = ai::request_settings(&app_handle)?;
+    let session = take_session(&state, &session_id)?;
+    let mut messages = session.messages;
+    if confirmed {
+        for tc in &session.pending_actions {
+            let result = execute_tool_apply(tc, &session.workspace_root)?;
+            messages.push(build_assistant_tool_message(std::slice::from_ref(tc), None));
+            messages.push(build_tool_result_message(&result));
+        }
+    } else {
+        messages.push(serde_json::json!({
+            "role": "user",
+            "content": "用户拒绝了这次修改提案。请说明你接下来打算怎么做，或请用户补充信息。",
+        }));
+    }
+    let result = run_agent_loop(
+        settings,
+        messages,
+        session.tools.clone(),
+        session.workspace_root.clone(),
+        session.step_count + 1,
+        session.max_steps,
+        session.require_confirmation,
+    )
+    .await?;
+    put_session(&state, &session_id, result.agent_state.clone())?;
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn agent_session_end(
+    session_id: String,
+    state: tauri::State<AgentSessions>,
+) -> Result<(), String> {
+    state
+        .inner
+        .lock()
+        .map_err(crate::workspace::stringify)?
+        .remove(&session_id);
+    Ok(())
 }

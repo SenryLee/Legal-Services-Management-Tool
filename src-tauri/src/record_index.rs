@@ -2,7 +2,7 @@
 use crate::records::RecordChanges;
 use crate::workspace::{
     is_initialized_workspace, parse_record, read_or_create_config_with_diagnostic, relative_path,
-    scan_records, stringify,
+    safe_join_relative, scan_records, stringify,
 };
 use crate::{AppResult, RecordSummary, WorkspaceConfig, WorkspaceDiagnostic, WorkspaceSnapshot};
 use serde::Serialize;
@@ -74,7 +74,7 @@ impl Index {
                 Some(entry) => Arc::clone(entry),
                 None => {
                     let raw = fs::read_to_string(path).map_err(stringify)?;
-                    let record = parse_record(root, path, &raw)?;
+                    let record = parse_record(root, path, &raw, &key)?;
                     Arc::new(Entry::new(current, record))
                 }
             };
@@ -86,6 +86,14 @@ impl Index {
             index.entries.insert(key, entry);
             Ok(())
         });
+        match crate::projects::load(root) {
+            Ok(registry) => index.scan_links(root, &registry, previous),
+            Err(error) => index.diagnostics.push(WorkspaceDiagnostic {
+                severity: "warning".into(),
+                path: Some(".legalbiz/projects.json".into()),
+                message: format!("项目登记文件无法读取（{}），已跳过登记的项目文件夹。", error),
+            }),
+        }
         match crate::recovery::diagnostics(root) {
             Ok(pending) => index.diagnostics.extend(pending),
             Err(error) => index.diagnostics.push(WorkspaceDiagnostic {
@@ -155,7 +163,10 @@ impl Index {
         let mut summaries = Vec::with_capacity(upserted.len());
         for record in upserted {
             let key = record.path.clone().expect("磁盘记录有路径");
-            let entry = Entry::new(stamp(&self.root.join(&key)), record);
+            // `@` 键指向登记的项目文件夹，不在工作区目录树下。
+            let path = safe_join_relative(&self.root, &key)
+                .unwrap_or_else(|_| self.root.join(&key));
+            let entry = Entry::new(stamp(&path), record);
             summaries.push(entry.record.clone());
             self.ids.insert(entry.record.id.clone(), vec![key.clone()]);
             self.entries.insert(key, Arc::new(entry));
@@ -165,6 +176,69 @@ impl Index {
             removed,
             diagnostics: self.diagnostics.clone(),
             trash_id: None,
+        }
+    }
+
+    /// 登记的项目文件夹不在工作区目录树里，单独读它们的 index.md。
+    fn scan_links(
+        &mut self,
+        root: &Path,
+        registry: &crate::projects::Registry,
+        previous: Option<&Index>,
+    ) {
+        for link in &registry.links {
+            let key = format!("@{}/index.md", link.id);
+            if !link.path().is_dir() {
+                self.diagnostics.push(WorkspaceDiagnostic {
+                    severity: "warning".into(),
+                    path: Some(key),
+                    message: format!(
+                        "项目「{}」的文件夹已移走或无法访问（{}）。请到设置的项目文件夹里重新定位。",
+                        link.name, link.dir
+                    ),
+                });
+                continue;
+            }
+            let path = link.path().join("index.md");
+            if !path.is_file() {
+                continue;
+            }
+            let current = stamp(&path);
+            let cached = previous
+                .and_then(|old| old.entries.get(&key))
+                .filter(|entry| current.is_some() && entry.stamp == current);
+            let entry = match cached {
+                Some(entry) => Arc::clone(entry),
+                None => {
+                    let raw = match fs::read_to_string(&path) {
+                        Ok(raw) => raw,
+                        Err(error) => {
+                            self.diagnostics.push(WorkspaceDiagnostic {
+                                severity: "warning".into(),
+                                path: Some(key),
+                                message: format!("读取项目档案失败：{}", stringify(error)),
+                            });
+                            continue;
+                        }
+                    };
+                    match parse_record(root, &path, &raw, &key) {
+                        Ok(record) => Arc::new(Entry::new(current, record)),
+                        Err(error) => {
+                            self.diagnostics.push(WorkspaceDiagnostic {
+                                severity: "warning".into(),
+                                path: Some(key),
+                                message: format!("项目档案未被读取：{}", error),
+                            });
+                            continue;
+                        }
+                    }
+                }
+            };
+            self.ids
+                .entry(entry.record.id.clone())
+                .or_default()
+                .push(key.clone());
+            self.entries.insert(key, entry);
         }
     }
 }

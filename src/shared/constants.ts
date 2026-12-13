@@ -10,7 +10,7 @@ import {
   Users,
 } from 'lucide-react'
 import type { FieldType, ModuleKey, RecordSummary } from '../domain'
-import { localIsoDate } from './date'
+import { localIsoDate } from './date.ts'
 
 export type ModuleIcon = typeof LayoutDashboard
 

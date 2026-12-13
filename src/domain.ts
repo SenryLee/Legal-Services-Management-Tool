@@ -49,6 +49,10 @@ export interface WorkspaceConfig {
     templateDir: string
     autoScanTemplates: boolean
   }
+  projects?: {
+    autoEnsureIndex: boolean
+    watchDirs: string[]
+  }
   aiPolicy: {
     mode: 'local_first_optional_cloud'
     requireConfirmationBeforeRead: boolean

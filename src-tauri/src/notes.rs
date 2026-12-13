@@ -75,6 +75,8 @@ fn is_note_path(relative: &Path) -> bool {
     }
     matches!(parts.as_slice(), [folder, ..] if *folder=="notes")
         || matches!(parts.as_slice(), [folder,_,_,notes,..] if *folder=="matters" && *notes=="notes")
+        // 登记的项目文件夹：`@id/notes/…`
+        || matches!(parts.as_slice(), [link, notes, ..] if link.to_string_lossy().starts_with('@') && *notes=="notes")
 }
 
 fn note_target(root: &Path, relative: &str) -> AppResult<PathBuf> {
@@ -110,6 +112,9 @@ fn checked_note(target: &Path, expected: Option<&str>) -> AppResult<String> {
 }
 
 fn note_paths(root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    let linked = crate::projects::load(root)
+        .map(|registry| registry.links)
+        .unwrap_or_default();
     ["notes", "matters"]
         .into_iter()
         .flat_map(move |name| {
@@ -125,7 +130,19 @@ fn note_paths(root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
                 .filter(|entry| entry.file_type().is_file())
                 .map(|entry| entry.into_path())
         })
-        .filter(move |path| path.strip_prefix(root).is_ok_and(is_note_path))
+        // 登记的项目文件夹里的 notes 目录（工作区内外的链接）。
+        .chain(linked.into_iter().flat_map(|link| {
+            WalkDir::new(link.path().join("notes"))
+                .max_depth(4)
+                .into_iter()
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_type().is_file())
+                .map(|entry| entry.into_path())
+        }))
+        .filter(move |path| {
+            let key = crate::workspace::relative_path(root, path);
+            is_note_path(Path::new(&key))
+        })
 }
 
 fn next_note_id(root: &Path) -> AppResult<String> {
@@ -190,11 +207,7 @@ fn parse_note(root: &Path, path: &Path) -> Option<NoteSummary> {
         })
         .unwrap_or_default();
 
-    let relative = path
-        .strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/");
+    let relative = crate::workspace::relative_path(root, path).replace('\\', "/");
     let trimmed_body = body.trim();
     let preview: String = trimmed_body.chars().take(200).collect();
 
@@ -275,12 +288,7 @@ pub fn note_save(
     let md = render_markdown(&fields, &body)?;
     new_note(&target, &md)?;
 
-    let relative = target
-        .strip_prefix(&root)
-        .unwrap_or(&target)
-        .to_string_lossy()
-        .replace('\\', "/");
-    Ok(relative)
+    Ok(crate::workspace::relative_path(&root, &target).replace('\\', "/"))
 }
 
 #[tauri::command]
@@ -375,11 +383,7 @@ pub fn note_update(
         let _ = fs::remove_file(&new_target);
         return Err(format!("笔记迁移失败：{e}"));
     }
-    Ok(new_target
-        .strip_prefix(&root)
-        .map_err(stringify)?
-        .to_string_lossy()
-        .replace('\\', "/"))
+    Ok(crate::workspace::relative_path(&root, &new_target).replace('\\', "/"))
 }
 
 #[tauri::command]
@@ -503,6 +507,24 @@ pub fn note_list_folders(workspace_path: String) -> AppResult<Vec<NoteFolder>> {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // 登记的项目文件夹（工作区内外的链接）
+    if let Ok(registry) = crate::projects::load(&root) {
+        for link in registry.links {
+            let notes_subdir = link.path().join("notes");
+            if !notes_subdir.exists() {
+                continue;
+            }
+            let count = collect_notes_in_dir(&root, &notes_subdir);
+            if count > 0 {
+                folders.push(NoteFolder {
+                    name: link.name,
+                    path: format!("@{}/notes", link.id),
+                    note_count: count,
+                });
             }
         }
     }

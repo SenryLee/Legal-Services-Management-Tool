@@ -13,9 +13,11 @@ mod drafting;
 mod inbox;
 mod litigation_organizer;
 mod notes;
+mod projects;
 mod record_index;
 mod records;
 mod recovery;
+mod skills;
 mod tools;
 mod trash;
 mod workspace;
@@ -104,6 +106,30 @@ impl Default for DraftingConfig {
     }
 }
 
+fn default_auto_ensure_index() -> bool {
+    true
+}
+
+/// 项目文件夹设置：自动建档开关与要盯守的分类文件夹。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProjectsConfig {
+    #[serde(default = "default_auto_ensure_index")]
+    pub auto_ensure_index: bool,
+    /// 盯守的分类文件夹（绝对路径），里面的新子文件夹自动建档。
+    #[serde(default)]
+    pub watch_dirs: Vec<String>,
+}
+
+impl Default for ProjectsConfig {
+    fn default() -> Self {
+        Self {
+            auto_ensure_index: true,
+            watch_dirs: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WorkspaceConfig {
@@ -113,6 +139,8 @@ pub(crate) struct WorkspaceConfig {
     pub ai_policy: AiPolicy,
     #[serde(default)]
     pub drafting: DraftingConfig,
+    #[serde(default)]
+    pub projects: ProjectsConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -468,6 +496,7 @@ fn default_workspace_root() -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(ai_agent::AgentSessions::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             create_workspace,
@@ -546,6 +575,28 @@ pub fn run() {
             tools::case_tools::agent_get_case_context,
             tools::case_tools::agent_search_records,
             tools::case_tools::agent_update_record_field,
+            projects::inspect_project_folder,
+            projects::add_project_folder,
+            projects::list_project_links,
+            skills::list_skills,
+            skills::read_skill,
+            skills::save_skill,
+            skills::toggle_skill,
+            skills::delete_skill,
+            ai_agent::agent_session_start,
+            ai_agent::agent_session_send,
+            ai_agent::agent_session_confirm,
+            ai_agent::agent_session_end,
+            projects::create_project_folder,
+            projects::remove_project_link,
+            projects::relocate_project_link,
+            projects::ensure_project_index,
+            projects::undo_project_action,
+            projects::list_project_files,
+            projects::auto_ensure_project_indexes,
+            projects::read_index_template,
+            projects::save_index_template,
+            projects::reset_index_template,
         ])
         .run(tauri::generate_context!())
         .expect("error while running legalbiz app");
@@ -553,3 +604,6 @@ pub fn run() {
 
 #[cfg(test)]
 mod record_tests;
+
+#[cfg(test)]
+mod project_tests;

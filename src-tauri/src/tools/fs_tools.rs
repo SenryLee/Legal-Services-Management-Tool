@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use crate::tools::safety::{overwrite_guard, path_containment_check};
+use crate::tools::safety::overwrite_guard;
 
 // ---------------------------------------------------------------------------
 // Internal implementations (reusable by agent loop)
@@ -11,8 +11,7 @@ use crate::tools::safety::{overwrite_guard, path_containment_check};
 /// List all files/folders in a directory within workspace.
 /// Returns JSON array of {name, path, is_dir, size, modified}.
 pub fn list_dir_impl(root: &Path, relative_path: &str) -> Result<String, String> {
-    let target = root.join(relative_path);
-    let _ = path_containment_check(&target, root)?;
+    let target = crate::workspace::safe_join_relative(root, relative_path)?;
     if !target.is_dir() {
         return Err(format!("路径不是目录: {}", relative_path));
     }
@@ -30,11 +29,7 @@ pub fn list_dir_impl(root: &Path, relative_path: &str) -> Result<String, String>
             .unwrap_or_default()
             .to_string_lossy()
             .to_string();
-        let relative = path
-            .strip_prefix(root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .to_string();
+        let relative = crate::workspace::relative_path(root, &path);
         let modified = metadata
             .modified()
             .unwrap_or(UNIX_EPOCH)
@@ -66,8 +61,7 @@ pub fn list_dir_impl(root: &Path, relative_path: &str) -> Result<String, String>
 
 /// Read a file's text content (capped at 8000 chars to avoid token blowup).
 pub fn read_document_impl(root: &Path, relative_path: &str) -> Result<String, String> {
-    let target = root.join(relative_path);
-    let _ = path_containment_check(&target, root)?;
+    let target = crate::workspace::safe_join_relative(root, relative_path)?;
     if !target.is_file() {
         return Err(format!("文件不存在: {}", relative_path));
     }
@@ -116,8 +110,7 @@ pub fn read_document_impl(root: &Path, relative_path: &str) -> Result<String, St
 
 /// Get file metadata as JSON.
 pub fn stat_file_impl(root: &Path, relative_path: &str) -> Result<String, String> {
-    let target = root.join(relative_path);
-    let _ = path_containment_check(&target, root)?;
+    let target = crate::workspace::safe_join_relative(root, relative_path)?;
     if !target.exists() {
         return Err(format!("路径不存在: {}", relative_path));
     }
@@ -146,13 +139,11 @@ pub fn stat_file_impl(root: &Path, relative_path: &str) -> Result<String, String
 /// Move a file to a new location (with overwrite guard).
 /// Both source and dest must be within workspace_root.
 pub fn move_file_impl(root: &Path, source: &str, dest: &str) -> Result<String, String> {
-    let source_path = root.join(source);
-    let _ = path_containment_check(&source_path, root)?;
+    let source_path = crate::workspace::safe_join_relative(root, source)?;
     if !source_path.is_file() {
         return Err(format!("源文件不存在: {}", source));
     }
-    let dest_path = root.join(dest);
-    let _ = path_containment_check(&dest_path, root)?;
+    let dest_path = crate::workspace::safe_join_relative(root, dest)?;
     // Ensure parent directory exists
     if let Some(parent) = dest_path.parent() {
         fs::create_dir_all(parent)
@@ -161,19 +152,14 @@ pub fn move_file_impl(root: &Path, source: &str, dest: &str) -> Result<String, S
     let final_dest = overwrite_guard(&dest_path);
     fs::rename(&source_path, &final_dest)
         .map_err(|e| format!("移动文件失败: {}", e))?;
-    let final_relative = final_dest
-        .strip_prefix(root)
-        .unwrap_or(&final_dest)
-        .to_string_lossy()
-        .to_string();
+    let final_relative = crate::workspace::relative_path(root, &final_dest);
     Ok(format!("已移动: {} -> {}", source, final_relative))
 }
 
 /// Recursively scan all non-hidden files in a directory.
 /// Returns JSON array of {path, name, size, modified, is_dir}.
 pub fn scan_folder_impl(root: &Path, relative_path: &str) -> Result<String, String> {
-    let target = root.join(relative_path);
-    let _ = path_containment_check(&target, root)?;
+    let target = crate::workspace::safe_join_relative(root, relative_path)?;
     if !target.is_dir() {
         return Err(format!("路径不是目录: {}", relative_path));
     }
@@ -200,11 +186,7 @@ pub fn scan_folder_impl(root: &Path, relative_path: &str) -> Result<String, Stri
             continue;
         }
         let metadata = entry.metadata().unwrap_or_else(|_| std::fs::Metadata::fake());
-        let relative = path
-            .strip_prefix(root)
-            .unwrap_or(path)
-            .to_string_lossy()
-            .to_string();
+        let relative = crate::workspace::relative_path(root, path);
         let size = metadata.len();
         let modified = metadata
             .modified()

@@ -22,7 +22,7 @@ import {
 import { createRefractionMap } from './refractionMap'
 
 const INTERACTIVE_SELECTOR = [
-  'button:not(:disabled):not(.ledger-title):not(.ledger-reference):not(.reference-chip):not(.agenda-row):not(.record-line):not(.invoice-link):not(.note-card):not(.draft-select):not(.calendar-day):not(.search-result)',
+  'button:not(:disabled):not(.ledger-title):not(.ledger-reference):not(.reference-chip):not(.agenda-row):not(.record-line):not(.invoice-link):not(.note-card):not(.draft-select):not(.calendar-day):not(.search-result):not(.project-row):not(.tree-add):not(.file-row)',
   '.ledger-export > summary',
   '.brand-emblem-btn',
 ].join(',')
@@ -35,6 +35,7 @@ const ROW_PRESS_SELECTOR = [
   '.draft-select',
   '.calendar-day:not(.empty)',
   '.search-result',
+  '.project-row',
 ].join(',')
 
 interface ControlBody {

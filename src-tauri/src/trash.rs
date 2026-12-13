@@ -99,6 +99,13 @@ fn transfer(root: &Path, from: &Path, to: &Path, items: &[PathBuf]) -> AppResult
 }
 
 pub fn store(root: &Path, records: &[RecordSummary]) -> AppResult<String> {
+    // 兜底：工作区外的登记项目只解除链接，绝不整folder搬进回收站。
+    if records
+        .iter()
+        .any(|record| record.path.as_deref().is_some_and(crate::projects::is_link_key))
+    {
+        return Err("工作区外的项目只解除链接，不移动文件夹。".into());
+    }
     let items = paths(root, records)?;
     let trash_id = format!(
         "{}-{}",
