@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "法律人业务管理系统",
+  "productName": "LegalBiz",
   "version": "0.5.0",
   "identifier": "com.local.legalbiz",
   "build": {
