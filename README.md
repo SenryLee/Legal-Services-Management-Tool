@@ -4,6 +4,7 @@
 ![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=111)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
 ![Local First](https://img.shields.io/badge/Local--First-Markdown-1f1d19?style=for-the-badge)
+[![License](https://img.shields.io/badge/License-PolyForm%20NC%201.0.0-E05780?style=for-the-badge)](LICENSE)
 ![Desktop](https://img.shields.io/badge/Desktop-macOS%20%7C%20Windows-7A5C37?style=for-the-badge)
 
 面向律师、法务和小型法律服务团队的桌面业务管理系统。选择一个本地文件夹作为工作区，即可管理项目、客户、合同、案件、开票和日程，无需部署服务器或数据库。
@@ -16,6 +17,7 @@
 
 - [产品亮点](#产品亮点)
 - [界面一览](#界面一览)
+- [界面预览](#界面预览)
 - [核心概念](#核心概念)
 - [主要模块](#主要模块)
 - [工作区结构](#工作区结构)
@@ -74,6 +76,38 @@ flowchart LR
 - **项目树**：按诉讼 / 非诉 / 已结案分组，带期限角标（逾期、临近），工作区外的项目有专属标记；末行「添加项目文件夹」。
 - **项目页**：左栏卷宗文件树（可透传到系统文件管理器）、中栏档案表单 + 办案记录 + 利冲分析、右栏助手（对话 / 文稿两个标签）。窗口较窄时助手收成可开关的抽屉。
 - **台账**：诉讼、非诉、客户、利冲、合同、开票六个标签，筛选、搜索、分页、CSV 与月度台账导出齐全；日程页把开庭、期限、任务列在月历上方。
+
+## 界面预览
+
+以下截图取自示例数据（桌面版 v0.5.0）。
+
+**工作台 — 一句指令 + 技能标签开工**
+
+![工作台](docs/images/01-workbench.png)
+
+**指令会话 — 助手先给「修改提案」，确认后才写入**
+
+![指令会话](docs/images/02-assistant-proposal.png)
+
+**项目页三栏 — 卷宗 / 档案 / 助手**
+
+![项目页](docs/images/07-project-page.png)
+
+**台账 — 六类业务记录统一管理**
+
+![台账](docs/images/03-ledger.png)
+
+**日程 — 近期与逾期清单 + 月历**
+
+![日程](docs/images/04-agenda.png)
+
+**技能 — SKILL.md 技能库，内置 5 个**
+
+![技能](docs/images/05-skills.png)
+
+**设置 · 项目文件夹 — 链接管理、自动建档与档案模板**
+
+![设置 · 项目文件夹](docs/images/06-settings-projects.png)
 
 ## 核心概念
 
@@ -543,4 +577,9 @@ flowchart TB
 
 ## 许可
 
-当前仓库用于个人和团队内部法律业务管理工具开发。正式开源许可如需发布，请在仓库中补充 `LICENSE` 文件。
+本项目采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 授权：
+
+- **个人与非商业用途**：可自由使用、学习、修改和分发，不限用途（个人事务、研究、教学、公益组织等）。
+- **商业用途**：包括律师事务所在内的任何商业使用，需事先取得作者许可。联系作者：[GitHub @SenryLee](https://github.com/SenryLee)。
+
+仓库中随附的第三方组件保留其各自的许可证（如 `src/frisket/`）。
