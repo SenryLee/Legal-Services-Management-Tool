@@ -54,8 +54,10 @@ export const fieldTypeLabel: Record<FieldType, string> = {
   matter_ref: '事项引用',
 }
 
-export const today = localIsoDate()
-export const currentMonth = today.slice(0, 7)
+// 注意：不要导出模块加载时冻结的 today 常量——应用跨天挂机后
+// "今天/逾期"判断会滞后。需要当天日期时调用 todayIso()。
+export const todayIso = (): string => localIsoDate()
+export const currentMonth = localIsoDate().slice(0, 7)
 export const emptyRecords: RecordSummary[] = []
 export const closedTaskStatuses = new Set(['已完成', '已取消', '归档', '已结案', '已交付', '已复盘'])
 export const closedInvoiceStatuses = new Set(['已开票', '无需开票', '已作废/红冲'])

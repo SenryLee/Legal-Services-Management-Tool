@@ -31,6 +31,8 @@ src-tauri/target
 *.msi
 *.deb
 *.rpm
+*.exe
+release/
 
 # MCP and tooling
 .playwright-mcp/

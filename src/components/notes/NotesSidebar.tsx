@@ -40,7 +40,7 @@ export function NotesSidebar({ activeFolder, onFolderChange, notes }: NotesSideb
 
       {matterFolders.size > 0 && (
         <>
-          <div className="notes-sidebar-header" style={{ marginTop: 8 }}>关联案件</div>
+          <div className="notes-sidebar-header" style={{ marginTop: 8 }}>关联事项</div>
           {Array.from(matterFolders.entries()).map(([matterId, count]) => (
             <button
               key={matterId}

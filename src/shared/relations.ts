@@ -1,140 +1,87 @@
 import type { FieldDefinition, ModuleKey, RecordSummary } from '../domain'
 
+type Fields = Record<string, unknown>
+
 export interface RelationOption {
   module: ModuleKey
   id: string
-  value: string
   title: string
   subtitle: string
   record: RecordSummary
 }
 
-export interface RelationIndex {
-  clients: RelationOption[]
-  contracts: RelationOption[]
-  matters: RelationOption[]
-  byClientName: Map<string, RelationOption>
-  byContractTitle: Map<string, RelationOption>
-  byMatterTitle: Map<string, RelationOption>
-}
-
 export interface RelationTarget {
   module: ModuleKey
+  id: string
   query: string
   label: string
   subtitle: string
 }
 
 const clean = (value: unknown): string => String(value ?? '').trim()
-
 const keyOf = (value: unknown): string => clean(value).toLowerCase()
 
-const moneyText = (value: unknown): string => {
-  const raw = clean(value)
-  if (!raw) return ''
-  const numeric = Number(raw)
-  if (!Number.isFinite(numeric)) return raw
-  return numeric.toLocaleString('zh-CN')
-}
-
-const pushUnique = (map: Map<string, RelationOption>, option: RelationOption) => {
-  const key = keyOf(option.value)
-  if (!key || map.has(key)) return
-  map.set(key, option)
-}
-
-const clientOption = (record: RecordSummary): RelationOption | null => {
-  const name = clean(record.fields.name ?? record.title)
-  if (!name) return null
-  return {
-    module: 'client',
-    id: record.id,
-    value: name,
-    title: name,
-    subtitle: [record.fields.client_type, record.fields.status, record.fields.owner]
-      .map(clean)
-      .filter(Boolean)
-      .join(' · '),
-    record,
+// 旧记录只有名称。每个名称保留全部候选，避免同名时按文件顺序关联。
+const groupOptions = (options: RelationOption[]) => {
+  const byId = new Map<string, RelationOption | null>()
+  const byName = new Map<string, RelationOption[]>()
+  for (const option of options) {
+    byId.set(option.id, byId.has(option.id) ? null : option)
+    const name = keyOf(option.title)
+    if (!byName.has(name)) byName.set(name, [])
+    byName.get(name)!.push(option)
   }
+  return { options, byName, byId }
 }
 
-const contractOption = (record: RecordSummary): RelationOption | null => {
-  const title = clean(record.fields.title ?? record.title)
-  if (!title) return null
-  const amount = moneyText(record.fields.amount)
-  return {
-    module: 'service_contract',
-    id: record.id,
-    value: title,
-    title,
-    subtitle: [record.fields.client_name, amount ? `合同金额 ${amount}` : '', record.fields.status]
-      .map(clean)
-      .filter(Boolean)
-      .join(' · '),
-    record,
-  }
-}
-
-const matterOption = (record: RecordSummary): RelationOption | null => {
-  const title = clean(record.fields.title ?? record.title)
-  if (!title) return null
-  return {
-    module: record.module,
-    id: record.id,
-    value: title,
-    title,
-    subtitle: [record.fields.client_name, record.fields.status, record.date]
-      .map(clean)
-      .filter(Boolean)
-      .join(' · '),
-    record,
-  }
-}
-
-export const buildRelationIndex = (records: RecordSummary[]): RelationIndex => {
-  const byClientName = new Map<string, RelationOption>()
-  const byContractTitle = new Map<string, RelationOption>()
-  const byMatterTitle = new Map<string, RelationOption>()
-
+export const buildRelationIndex = (records: RecordSummary[]) => {
+  const clients: RelationOption[] = []
+  const contracts: RelationOption[] = []
+  const matters: RelationOption[] = []
   for (const record of records) {
-    if (record.module === 'client') {
-      const option = clientOption(record)
-      if (option) pushUnique(byClientName, option)
-      continue
-    }
-
-    if (record.module === 'service_contract') {
-      const option = contractOption(record)
-      if (option) pushUnique(byContractTitle, option)
-      continue
-    }
-
-    if (record.module === 'litigation' || record.module === 'non_litigation') {
-      const option = matterOption(record)
-      if (option) pushUnique(byMatterTitle, option)
-    }
+    const { module, id, fields } = record
+    const options = module === 'client' ? clients : module === 'service_contract' ? contracts :
+      module === 'litigation' || module === 'non_litigation' ? matters : null
+    if (!options) continue
+    const title = clean(module === 'client' ? fields.name : fields.title) || record.title
+    const details = module === 'client'
+      ? [fields.client_type, fields.owner, fields.status]
+      : [fields.client_name, fields.contract_no || fields.case_number, record.date]
+    const subtitle = details.map(clean).filter(Boolean).join(' · ')
+    options.push({ id, module, title, subtitle, record })
   }
-
   return {
-    clients: Array.from(byClientName.values()),
-    contracts: Array.from(byContractTitle.values()),
-    matters: Array.from(byMatterTitle.values()),
-    byClientName,
-    byContractTitle,
-    byMatterTitle,
+    clients: groupOptions(clients),
+    contracts: groupOptions(contracts),
+    matters: groupOptions([...matters, ...contracts]),
   }
 }
 
-export const relationOptionsForField = (
-  moduleKey: ModuleKey,
-  field: FieldDefinition,
-  index: RelationIndex,
-): RelationOption[] => {
-  if (field.type === 'party_ref') return index.clients
-  if (field.type !== 'matter_ref') return []
-  if (moduleKey === 'invoice' || field.key === 'contract_title') return index.contracts
-  return [...index.matters, ...index.contracts]
+export type RelationIndex = ReturnType<typeof buildRelationIndex>
+
+export const relationIdKey = (field: FieldDefinition) => {
+  if (field.key === 'client_name') return 'client_id'
+  if (field.key === 'contract_title') return 'contract_id'
+  if (field.key === 'related_matter') return 'matter_id'
+  if (field.type === 'party_ref' || field.type === 'matter_ref') return `${field.key}_id`
+  return ''
+}
+
+const groupFor = (module: ModuleKey, field: FieldDefinition, index: RelationIndex) => {
+  if (field.type === 'party_ref' || field.key === 'client_name') return index.clients
+  if (field.key === 'contract_title' || (module === 'invoice' && field.type === 'matter_ref')) return index.contracts
+  if (field.type === 'matter_ref' || field.key === 'related_matter') return index.matters
+  return null
+}
+
+export const relationOptionsForField = (module: ModuleKey, field: FieldDefinition, index: RelationIndex) =>
+  groupFor(module, field, index)?.options ?? []
+
+const resolve = (group: ReturnType<typeof groupOptions>, id: unknown, text: unknown) => {
+  if (clean(id)) return group.byId.get(clean(id)) ?? null
+  const choices = group.byName.get(keyOf(text))
+  if (choices?.length !== 1) return null
+  return group.byId.get(choices[0].id) ?? null
 }
 
 export const relationTargetForField = (
@@ -142,78 +89,63 @@ export const relationTargetForField = (
   field: FieldDefinition,
   value: unknown,
   index: RelationIndex,
+  fields: Fields = {},
 ): RelationTarget | null => {
-  const key = keyOf(value)
-  if (!key) return null
-
-  if (field.type === 'party_ref' || field.key === 'name' || field.key === 'client_name') {
-    const client = index.byClientName.get(key)
-    if (!client) return null
-    return {
-      module: 'client',
-      query: client.value,
-      label: client.title,
-      subtitle: client.subtitle,
-    }
-  }
-
-  if (field.type === 'matter_ref' || field.key === 'contract_title' || field.key === 'related_matter') {
-    const contract = index.byContractTitle.get(key)
-    if (contract) {
-      return {
-        module: 'service_contract',
-        query: contract.value,
-        label: contract.title,
-        subtitle: contract.subtitle,
-      }
-    }
-
-    if (moduleKey !== 'invoice') {
-      const matter = index.byMatterTitle.get(key)
-      if (matter) {
-        return {
-          module: matter.module,
-          query: matter.value,
-          label: matter.title,
-          subtitle: matter.subtitle,
-        }
-      }
-    }
-  }
-
-  return null
+  const group = groupFor(moduleKey, field, index)
+  if (!group) return null
+  const id = fields[relationIdKey(field)] ?? (field.key === 'related_matter' ? fields.source_record_id : '')
+  const option = resolve(group, id, value)
+  if (!option) return null
+  return { id: option.id, module: option.module, query: option.id, label: option.title, subtitle: option.subtitle }
 }
 
-const fillIfEmpty = (
-  patch: Record<string, unknown>,
-  current: Record<string, unknown>,
-  key: string,
-  value: unknown,
-) => {
-  if (value == null || clean(value) === '') return
-  if (clean(current[key]) !== '') return
-  patch[key] = value
+export const invoiceClientMismatch = (invoice: Fields, contract: Fields) => {
+  if (invoice.client_id && contract.client_id) return invoice.client_id !== contract.client_id
+  return Boolean(clean(invoice.client_name) && clean(contract.client_name) &&
+    keyOf(invoice.client_name) !== keyOf(contract.client_name))
 }
 
 export const relationPatchForField = (
   moduleKey: ModuleKey,
   fieldKey: string,
   value: unknown,
-  current: Record<string, unknown>,
+  current: Fields,
   index: RelationIndex,
-): Record<string, unknown> => {
-  const patch: Record<string, unknown> = {}
-  const key = keyOf(value)
-  if (!key) return patch
-
-  if (fieldKey === 'contract_title' && moduleKey === 'invoice') {
-    const contract = index.byContractTitle.get(key)
-    if (!contract) return patch
-    fillIfEmpty(patch, current, 'client_name', contract.record.fields.client_name)
-    fillIfEmpty(patch, current, 'receivable_amount', contract.record.fields.amount)
-    fillIfEmpty(patch, current, 'paid_amount', contract.record.fields.paid_amount)
-    fillIfEmpty(patch, current, 'title', contract.title)
+): Fields => {
+  if (fieldKey !== 'contract_title' || moduleKey !== 'invoice') return {}
+  const contract = resolve(index.contracts, current.contract_id, value)
+  if (!contract || invoiceClientMismatch(current, contract.record.fields)) return {}
+  const { client_name, client_id, amount, paid_amount } = contract.record.fields
+  const candidates = {
+    contract_id: contract.id,
+    client_name,
+    client_id,
+    receivable_amount: amount,
+    paid_amount,
+    title: contract.title,
   }
+  return Object.fromEntries(Object.entries(candidates).filter(([key, val]) => clean(val) && !clean(current[key])))
+}
 
-  return patch
+export function prepareRecord(
+  moduleKey: ModuleKey, definitions: FieldDefinition[], form: Fields, relationIndex: RelationIndex,
+) {
+  const fields = { ...form }
+  if (!definitions.some((field) => field.key === 'title')) delete fields.title
+  const issues: Record<string, string> = {}
+  for (const field of definitions) {
+    const val = fields[field.key]
+    if ((field.required || field.key === 'title') && !clean(val)) issues[field.key] = '此字段为必填'
+    const idKey = relationIdKey(field)
+    if (!idKey || fields[idKey] || !val) continue
+    const target = relationTargetForField(moduleKey, field, val, relationIndex, fields)
+    if (target) fields[idKey] = target.id
+  }
+  if (moduleKey === 'invoice' && fields.contract_id) {
+    const contract = relationIndex.contracts.byId.get(String(fields.contract_id))
+    if (contract && invoiceClientMismatch(fields, contract.record.fields)) {
+      issues.contract_title = '合同与客户不匹配，请重新选择。'
+    }
+  }
+  return { fields, issues }
 }

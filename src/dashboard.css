@@ -1,0 +1,561 @@
+/* ==========================================================================
+ * Dashboard Overview — Refined Paper Cards + Liquid Glass Controls
+ * ========================================================================== */
+
+.overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(272px, 28.5%);
+  gap: clamp(20px, 2.2vw, 32px);
+  max-width: 1560px;
+  margin: 0 auto;
+  align-items: start;
+}
+
+.overview-main,
+.home-rail {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.overview h2 {
+  font-size: 15.5px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+/* --- Plane Paper Card Sections (Law 1) --- */
+.overview-card {
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 20px 22px;
+  box-shadow: var(--shadow-panel);
+}
+
+/* --- 4-Column Stat Strip (Tactile Interactive Metric Cards) --- */
+.stat-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.stat-strip button {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 106px;
+  padding: 16px 18px;
+  border-radius: 18px;
+  text-align: left;
+  border: 1px solid rgba(92, 42, 34, 0.1);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(252, 248, 243, 0.86) 100%
+  );
+  box-shadow: var(--shadow-glass);
+}
+
+.stat-strip button:hover:not(:disabled) {
+  border-color: rgba(201, 42, 38, 0.24);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.99) 0%,
+    rgba(254, 247, 244, 0.94) 100%
+  );
+  box-shadow: var(--shadow-glass-hover);
+}
+
+.stat-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.stat-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  transition: transform 0.24s var(--ease-spring), background 0.2s var(--ease-liquid);
+}
+
+.stat-strip button:nth-child(1) .stat-icon {
+  background: var(--kraft-soft);
+  color: var(--kraft-deep);
+}
+
+.stat-strip button:nth-child(3) .stat-icon {
+  background: var(--slate-blue-soft);
+  color: var(--slate-blue);
+}
+
+.stat-strip button:nth-child(4) .stat-icon {
+  background: var(--jade-soft);
+  color: var(--jade);
+}
+
+.stat-strip button:hover:not(:disabled) .stat-icon {
+  transform: scale(1.08);
+}
+
+.stat-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.stat-strip strong {
+  font-family: var(--display);
+  font-size: 30px;
+  font-weight: 650;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+}
+
+.stat-hint {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--jade);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --- Section Headings & Liquid Glass Sliding Tabs --- */
+.home-heading {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 34px;
+  margin-bottom: 12px;
+}
+
+.home-tabs,
+.month-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.home-tabs {
+  background: rgba(92, 42, 34, 0.055);
+  border: 1px solid rgba(92, 42, 34, 0.06);
+  border-radius: 12px;
+  padding: 3px;
+}
+
+.home-tabs button {
+  position: relative;
+  z-index: 1;
+  border: 0;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  color: var(--muted);
+  min-height: 28px;
+  height: 28px;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 0 12px;
+  gap: 5px;
+  background: transparent;
+  border-radius: 9px;
+}
+
+.home-tabs button:hover:not(:disabled) {
+  color: var(--ink);
+  background: transparent;
+  box-shadow: none;
+}
+
+.home-tabs .chosen {
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+
+.home-tabs span,
+.agenda-row .late {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.home-heading button.more-link,
+.agenda .expand-list {
+  font-size: 12.5px;
+  color: var(--accent);
+  margin-left: auto;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+/* --- Agenda & Business Rows --- */
+.overview button.agenda-row,
+.overview button.record-line,
+.overview button.invoice-link {
+  width: 100%;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  text-align: left;
+  display: grid;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 12px;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 10px;
+  margin-inline: -10px;
+  width: calc(100% + 20px);
+  font-weight: 400;
+  transition: background 0.16s var(--ease-liquid), transform 0.16s var(--ease-liquid);
+}
+
+.overview button.agenda-row:first-of-type,
+.overview button.record-line:first-of-type,
+.overview button.invoice-link:first-of-type {
+  border-top-color: transparent;
+}
+
+.overview button.agenda-row:hover,
+.overview button.record-line:hover,
+.overview button.invoice-link:hover {
+  background: rgba(201, 42, 38, 0.045);
+  border-top-color: transparent;
+}
+
+.overview button.agenda-row {
+  grid-template-columns: 56px auto 1fr auto;
+  min-height: 62px;
+}
+
+.agenda-row time {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.agenda-row small {
+  display: block;
+  font-family: var(--sans);
+  font-weight: 400;
+  color: var(--muted);
+  margin-top: 2px;
+  font-size: 11px;
+}
+
+.agenda-row .activity-type {
+  color: var(--jade);
+  background: var(--jade-soft);
+  border: 1px solid rgba(28, 124, 92, 0.14);
+  font-size: 11.5px;
+  font-weight: 550;
+  min-width: 46px;
+  padding: 3px 9px;
+  white-space: nowrap;
+  text-align: center;
+  border-radius: 999px;
+}
+
+.agenda-row .activity-type:is([data-type=开庭], [data-type=期限]) {
+  color: #a64917;
+  background: rgba(212, 122, 52, 0.13);
+  border-color: rgba(212, 122, 52, 0.22);
+}
+
+.agenda-row .activity-type:is([data-type=会议], [data-type=任务]) {
+  color: var(--slate-blue);
+  background: var(--slate-blue-soft);
+  border-color: rgba(52, 92, 138, 0.18);
+}
+
+.agenda-row .agenda-name,
+.record-line strong,
+.invoice-link span {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agenda-row > span:last-child {
+  font-size: 12px;
+}
+
+.agenda .expand-list {
+  display: flex;
+  margin: 8px auto 0;
+  color: var(--muted);
+}
+
+.overview button.record-line {
+  grid-template-columns: 20px 36px 1fr auto auto;
+  gap: 10px;
+  min-height: 48px;
+}
+
+.record-line svg {
+  color: var(--kraft-deep);
+}
+
+.record-line span,
+.record-line time {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.record-line time {
+  font-family: var(--mono);
+  width: 86px;
+  text-align: right;
+}
+
+/* --- Right Rail: Calendar, Quick Actions & Invoices --- */
+.home-calendar .home-heading {
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.month-nav.lg-group {
+  padding: 2px;
+  border-radius: 999px;
+}
+
+.month-nav button.ghost {
+  min-height: 26px;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+  border-radius: 999px;
+  color: var(--ink-secondary);
+}
+
+.month-nav button.ghost:has(svg) {
+  width: 26px;
+  padding: 0;
+}
+
+.day-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  justify-items: center;
+  align-items: center;
+  row-gap: 4px;
+}
+
+.day-grid > span {
+  text-align: center;
+  color: var(--muted-light);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 2px 0 8px;
+}
+
+.day-grid button {
+  height: 34px;
+  min-height: 0;
+  width: 34px;
+  padding: 0;
+  position: relative;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  font-size: 13px;
+  font-weight: 450;
+}
+
+.day-grid button:disabled {
+  opacity: 0.26;
+}
+
+.day-grid button[data-today=true] {
+  background: linear-gradient(180deg, #dc3833 0%, #c92a26 100%);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 214, 0.55),
+    0 3px 10px rgba(201, 42, 38, 0.34);
+}
+
+.day-grid button[data-mark=true]:not(:disabled)::before {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.day-grid button[data-today=true]::before {
+  background: #ffffff !important;
+}
+
+.day-grid button[aria-pressed=true],
+.day-grid button:not(:disabled):hover {
+  color: var(--accent-deep);
+  background: var(--accent-soft);
+  border-color: rgba(201, 42, 38, 0.35);
+  box-shadow: none;
+}
+
+.day-grid button[data-today=true]:hover {
+  color: #ffffff;
+  background: linear-gradient(180deg, #e23e39 0%, #b8221e 100%);
+}
+
+/* --- Quick Shortcuts: 2x2 Clear Liquid Glass Pills (>=10px gap) --- */
+.home-shortcuts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.home-shortcuts button {
+  min-height: 44px;
+  height: 44px;
+  padding: 6px 10px;
+  border-radius: 14px;
+  justify-content: flex-start;
+  gap: 9px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.shortcut-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  flex-shrink: 0;
+  transition: transform 0.22s var(--ease-spring);
+}
+
+.home-shortcuts button:nth-child(2) .shortcut-icon {
+  background: var(--kraft-soft);
+  color: var(--kraft-deep);
+}
+
+.home-shortcuts button:nth-child(3) .shortcut-icon {
+  background: var(--slate-blue-soft);
+  color: var(--slate-blue);
+}
+
+.home-shortcuts button:nth-child(4) .shortcut-icon {
+  background: var(--jade-soft);
+  color: var(--jade);
+}
+
+.home-shortcuts button:hover .shortcut-icon {
+  transform: scale(1.08);
+}
+
+/* --- Pending Invoices --- */
+.overview button.invoice-link {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 11px 10px;
+}
+
+.invoice-link strong,
+.invoice-link span {
+  font-size: 13px;
+}
+
+.invoice-link strong {
+  font-family: var(--mono);
+  color: var(--ink);
+}
+
+.home-rail section > p {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-strong);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+@media (max-width: 1180px) {
+  .overview {
+    grid-template-columns: minmax(0, 1fr) 260px;
+    gap: 18px;
+  }
+  .stat-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .day-grid button {
+    height: 30px;
+    width: 30px;
+  }
+  .overview button.agenda-row {
+    gap: 9px;
+  }
+  .record-line time {
+    display: none;
+  }
+}
+
+@media (max-width: 940px) {
+  .overview {
+    grid-template-columns: 1fr;
+  }
+  .home-rail {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .home-calendar {
+    grid-row: span 2;
+  }
+}
+
+@media (max-width: 570px) {
+  .home-rail {
+    display: flex;
+  }
+  .stat-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .stat-strip strong {
+    font-size: 24px;
+  }
+  .record-line svg,
+  .record-line span:nth-last-child(2) {
+    display: none;
+  }
+  .overview button.record-line {
+    grid-template-columns: 34px 1fr;
+  }
+  .overview button.agenda-row {
+    grid-template-columns: 46px auto 1fr auto;
+    gap: 7px;
+  }
+}

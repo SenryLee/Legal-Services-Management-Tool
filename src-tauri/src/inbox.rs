@@ -1,13 +1,15 @@
+use crate::workspace::{record_by_id, safe_join_relative};
 use chrono::{Datelike, Local};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::{BufReader, Read};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::{
-    create_record_internal, load_snapshot, normalize_workspace_path_public, stringify, write_json,
-    AppResult, WorkspaceSnapshot,
+    create_record_internal, normalize_workspace_path_public, stringify, write_json, AppResult,
+    WorkspaceSnapshot,
 };
 
 // ---------------------------------------------------------------------------
@@ -57,8 +59,17 @@ fn pending_dir(root: &Path) -> PathBuf {
     inbox_root(root).join("pending")
 }
 
-fn sources_dir(root: &Path) -> PathBuf {
-    inbox_root(root).join("sources")
+fn inbox_lock(root: &Path) -> AppResult<fs::File> {
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .read(true)
+        .open(safe_join_relative(root, ".legalbiz/inbox.lock")?)
+        .map_err(stringify)?;
+    file.try_lock()
+        .map_err(|e| format!("收件箱正在处理，请稍后重试：{e}"))?;
+    Ok(file)
 }
 
 fn processed_dir(root: &Path) -> PathBuf {
@@ -144,61 +155,130 @@ fn guess_mime_type(name: &str) -> String {
     .to_string()
 }
 
+fn validate_name(value: &str) -> AppResult<()> {
+    if value.trim().is_empty()
+        || value.contains(['/', '\\', ':', '\0'])
+        || matches!(value, "." | "..")
+    {
+        return Err("无效的收件箱文件名。".into());
+    }
+    Ok(())
+}
+
+fn pending_path(root: &Path, id: &str) -> AppResult<PathBuf> {
+    validate_name(id)?;
+    safe_join_relative(root, &format!("inbox/pending/{id}.json"))
+}
+
 fn save_entry_json(root: &Path, entry: &InboxEntry) -> AppResult<()> {
-    let dir = if entry.user_decision == "pending" {
-        pending_dir(root)
+    let path = if entry.user_decision == "pending" {
+        pending_path(root, &entry.id)?
     } else {
+        validate_name(&entry.id)?;
         let month = entry.created_at.chars().take(7).collect::<String>();
-        processed_dir(root).join(&month)
+        validate_name(&month)?;
+        safe_join_relative(root, &format!("inbox/processed/{month}/{}.json", entry.id))?
     };
-    fs::create_dir_all(&dir).map_err(stringify)?;
-    let path = dir.join(format!("{}.json", entry.id));
+    fs::create_dir_all(path.parent().unwrap()).map_err(stringify)?;
     write_json(&path, entry)
 }
 
-fn move_source_to_dir(source_path: &Path, dest_dir: &Path) -> AppResult<PathBuf> {
-    fs::create_dir_all(dest_dir).map_err(stringify)?;
-    let file_name = source_path
-        .file_name()
-        .ok_or_else(|| "无法读取源文件名".to_string())?;
-    let mut dest = dest_dir.join(file_name);
-    if dest.exists() {
-        let stem = dest
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("file")
-            .to_string();
-        let ext = dest
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(|s| format!(".{}", s))
-            .unwrap_or_default();
-        for idx in 1..=999 {
-            let candidate = dest_dir.join(format!("{}-{}{}", stem, idx, ext));
-            if !candidate.exists() {
-                dest = candidate;
-                break;
-            }
-        }
+fn read_pending(root: &Path, id: &str) -> AppResult<InboxEntry> {
+    let raw = fs::read_to_string(pending_path(root, id)?)
+        .map_err(|e| format!("无法读取待处理材料 {id}：{e}"))?;
+    let mut entry: InboxEntry = serde_json::from_str(&raw).map_err(stringify)?;
+    validate_name(&entry.created_at.chars().take(7).collect::<String>())?;
+    if entry.id != id
+        || entry.user_decision != "pending"
+        || processed_entry_path(root, &entry).exists()
+    {
+        return Err("条目已处理或编号不匹配，请刷新收件箱。".into());
     }
-    fs::rename(source_path, &dest).map_err(stringify)?;
-    Ok(dest)
+    entry.source_file.stored_path = source_relative(&entry.source_file.stored_path)?;
+    Ok(entry)
 }
 
-fn resolve_attachments_dir_for_record(root: &Path, record_path: &Path) -> PathBuf {
-    let abs = if record_path.is_absolute() {
-        record_path.to_path_buf()
-    } else {
-        root.join(record_path)
-    };
-    let parent = abs.parent().unwrap_or(root);
-    let file_name = abs.file_name().and_then(|s| s.to_str()).unwrap_or("");
-    let stem = abs.file_stem().and_then(|s| s.to_str()).unwrap_or("record");
-    if file_name == "index.md" {
-        parent.join("attachments")
-    } else {
-        parent.join(format!("{}-attachments", stem))
+// 旧版条目使用绝对路径。迁移时只认原件目录及文件名，绝不跟随旧工作区地址。
+fn source_relative(stored: &str) -> AppResult<String> {
+    let portable = stored.replace('\\', "/");
+    let name = portable
+        .strip_prefix("inbox/sources/")
+        .or_else(|| {
+            portable
+                .rsplit_once("/inbox/sources/")
+                .map(|(_, name)| name)
+        })
+        .ok_or("收件箱原件路径无效。")?;
+    validate_name(name)?;
+    Ok(format!("inbox/sources/{name}"))
+}
+
+fn verified_source(root: &Path, entry: &InboxEntry) -> AppResult<PathBuf> {
+    let file = &entry.source_file;
+    let path = safe_join_relative(root, &source_relative(&file.stored_path)?)?;
+    let metadata = fs::symlink_metadata(&path)
+        .map_err(|e| format!("找不到当前工作区原件 {}：{e}", file.original_name))?;
+    if !metadata.is_file()
+        || metadata.len() != file.size_bytes
+        || !path
+            .canonicalize()
+            .map_err(stringify)?
+            .starts_with(root.canonicalize().map_err(stringify)?)
+    {
+        return Err(format!("原件已变化，无法处理：{}", file.original_name));
     }
+    if let Some(expected) = &file.content_hash {
+        if hash_file(&path, !expected.starts_with("sha256:"))? != *expected {
+            return Err(format!("原件校验失败，请重新导入：{}", file.original_name));
+        }
+    }
+    Ok(path)
+}
+
+fn store_file(
+    dir: &Path,
+    name: &str,
+    mut data: impl Read,
+    reuse_hash: Option<&str>,
+) -> AppResult<PathBuf> {
+    validate_name(name)?;
+    fs::create_dir_all(dir).map_err(stringify)?;
+    let path = Path::new(name);
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
+    let ext = path
+        .extension()
+        .map(|s| format!(".{}", s.to_string_lossy()))
+        .unwrap_or_default();
+    for n in 0..=999 {
+        let dest = if n == 0 {
+            dir.join(name)
+        } else {
+            dir.join(format!("{stem}-{n}{ext}"))
+        };
+        let mut file = match fs::File::create_new(&dest) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                // 复制完成但写入状态失败时，重试复用已经核验的附件。
+                if let Some(hash) = reuse_hash {
+                    if !dest.is_symlink() && dest.is_file() && hash_file(&dest, false)? == hash {
+                        return Ok(dest);
+                    }
+                }
+                continue;
+            }
+            Err(e) => return Err(stringify(e)),
+        };
+        if let Err(err) = std::io::copy(&mut data, &mut file)
+            .and_then(|_| file.flush())
+            .and_then(|_| file.sync_all())
+        {
+            drop(file);
+            let _ = fs::remove_file(&dest);
+            return Err(stringify(err));
+        }
+        return Ok(dest);
+    }
+    Err("收件箱同名文件过多，未覆盖原件。".into())
 }
 
 fn read_entries_from_dir(dir: &Path) -> Vec<InboxEntry> {
@@ -232,111 +312,105 @@ fn update_hash(mut hash: u64, bytes: &[u8]) -> u64 {
     hash
 }
 
-fn content_hash_bytes(bytes: &[u8]) -> String {
-    const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-    format!("{:016x}", update_hash(FNV_OFFSET, bytes))
-}
-
-fn content_hash_file(path: &Path) -> AppResult<String> {
-    const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-    let file = fs::File::open(path).map_err(stringify)?;
-    let mut reader = BufReader::new(file);
+fn hash_file(path: &Path, legacy: bool) -> AppResult<String> {
+    let mut file = fs::File::open(path).map_err(stringify)?;
+    if !legacy {
+        let mut hash = Sha256::new();
+        std::io::copy(&mut file, &mut hash).map_err(stringify)?;
+        return Ok(format!("sha256:{:x}", hash.finalize()));
+    }
+    let mut hash = 0xcbf2_9ce4_8422_2325;
     let mut buffer = [0u8; 8192];
-    let mut hash = FNV_OFFSET;
     loop {
-        let read = reader.read(&mut buffer).map_err(stringify)?;
+        let read = file.read(&mut buffer).map_err(stringify)?;
         if read == 0 {
             break;
         }
         hash = update_hash(hash, &buffer[..read]);
     }
-    Ok(format!("{:016x}", hash))
+    Ok(format!("{hash:016x}"))
 }
 
-fn find_existing_pending_entry(
+fn import_source(
     root: &Path,
-    original_name: &str,
+    original_name: String,
     size_bytes: u64,
-    content_hash: &str,
-) -> Option<InboxEntry> {
-    read_entries_from_dir(&pending_dir(root))
+    mime_type: String,
+    content_hash: String,
+    data: impl Read,
+) -> AppResult<InboxEntry> {
+    let _guard = inbox_lock(root)?;
+    let previous = read_entries_from_dir(&pending_dir(root))
         .into_iter()
         .find(|entry| {
-            if entry.user_decision != "pending" {
+            if entry.user_decision != "pending"
+                || entry.source_file.size_bytes != size_bytes
+                || processed_entry_path(root, entry).exists()
+            {
                 return false;
             }
-            let source_exists = PathBuf::from(&entry.source_file.stored_path).exists();
-            if !source_exists {
-                return false;
+            if let Some(hash) = &entry.source_file.content_hash {
+                if hash.starts_with("sha256:") && hash != &content_hash {
+                    return false;
+                }
             }
-            entry
-                .source_file
-                .content_hash
-                .as_deref()
-                .map(|stored_hash| stored_hash == content_hash)
-                .unwrap_or_else(|| {
-                    entry.source_file.original_name == original_name
-                        && entry.source_file.size_bytes == size_bytes
-                })
-        })
+            verified_source(root, entry)
+                .is_ok_and(|path| hash_file(&path, false).is_ok_and(|s| s == content_hash))
+        });
+    if let Some(mut entry) = previous {
+        entry.source_file.stored_path = source_relative(&entry.source_file.stored_path)?;
+        return Ok(entry);
+    }
+    let dest = store_file(
+        &safe_join_relative(root, "inbox/sources")?,
+        &original_name,
+        data,
+        None,
+    )?;
+    if hash_file(&dest, false)? != content_hash {
+        let _ = fs::remove_file(dest);
+        return Err("导入期间原件发生变化，请重试。".into());
+    }
+    let entry = InboxEntry {
+        id: next_inbox_id(root),
+        created_at: Local::now().format("%Y-%m-%dT%H:%M:%S").to_string(),
+        source_file: InboxSourceFile {
+            original_name,
+            stored_path: relative_path(root, &dest)?,
+            size_bytes,
+            mime_type,
+            content_hash: Some(content_hash),
+        },
+        pipeline: None,
+        user_decision: "pending".into(),
+    };
+    if let Err(e) = save_entry_json(root, &entry) {
+        let _ = fs::remove_file(dest);
+        return Err(e);
+    }
+    Ok(entry)
 }
 
-// ---------------------------------------------------------------------------
-// Commands
-// ---------------------------------------------------------------------------
+fn relative_path(root: &Path, path: &Path) -> AppResult<String> {
+    Ok(path
+        .strip_prefix(root)
+        .map_err(stringify)?
+        .to_string_lossy()
+        .replace('\\', "/"))
+}
 
 #[tauri::command]
 pub fn inbox_import_file(
     workspace_path: String,
     source_path: String,
 ) -> AppResult<InboxImportResult> {
-    let root = normalize_workspace_path_public(&workspace_path)?;
-    let src = PathBuf::from(&source_path);
-    if !src.is_file() {
-        return Err(format!("源文件不存在：{}", source_path));
-    }
-
-    let original_name = src
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("unknown")
-        .to_string();
-
-    let dest_dir = sources_dir(&root);
-    fs::create_dir_all(&dest_dir).map_err(stringify)?;
-
-    let mut dest = dest_dir.join(&original_name);
-    if dest.exists() {
-        let stem = Path::new(&original_name)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("file")
-            .to_string();
-        let ext = Path::new(&original_name)
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(|s| format!(".{}", s))
-            .unwrap_or_default();
-        for idx in 1..=999 {
-            let candidate = dest_dir.join(format!("{}-{}{}", stem, idx, ext));
-            if !candidate.exists() {
-                dest = candidate;
-                break;
-            }
-        }
-    }
-
-    fs::copy(&src, &dest).map_err(stringify)?;
-    let metadata = fs::metadata(&dest).map_err(stringify)?;
-    let mime_type = guess_mime_type(&original_name);
-    let inbox_id = next_inbox_id(&root);
-
+    let entry = inbox_import_file_by_path(workspace_path, source_path)?;
     Ok(InboxImportResult {
-        inbox_id,
-        stored_path: dest.to_string_lossy().to_string(),
-        original_name,
-        size_bytes: metadata.len(),
-        mime_type,
+        inbox_id: entry.id,
+        stored_path: entry.source_file.stored_path,
+        original_name: entry.source_file.original_name,
+        size_bytes: entry.source_file.size_bytes,
+        mime_type: entry.source_file.mime_type,
     })
 }
 
@@ -345,13 +419,27 @@ pub fn inbox_list_pending(workspace_path: String) -> AppResult<Vec<InboxEntry>> 
     let root = normalize_workspace_path_public(&workspace_path)?;
     let pending_root = pending_dir(&root);
     let mut pending = Vec::new();
-    for entry in read_entries_from_dir(&pending_root) {
-        let pending_path = pending_root.join(format!("{}.json", entry.id));
-        if entry.user_decision != "pending" || processed_entry_path(&root, &entry).exists() {
-            let _ = fs::remove_file(pending_path);
-            continue;
+    for mut entry in read_entries_from_dir(&pending_root) {
+        if entry.user_decision == "pending" && !processed_entry_path(&root, &entry).exists() {
+            entry.source_file.stored_path = source_relative(&entry.source_file.stored_path)?;
+            pending.push(entry);
         }
-        pending.push(entry);
+    }
+    let processed = safe_join_relative(&root, "inbox/processed")?;
+    if processed.is_dir() {
+        for month in fs::read_dir(processed).map_err(stringify)? {
+            let month = month.map_err(stringify)?;
+            if !month.file_type().map_err(stringify)?.is_dir() {
+                continue;
+            }
+            for mut entry in read_entries_from_dir(&month.path()) {
+                if entry.user_decision == "skipped" {
+                    entry.source_file.stored_path =
+                        source_relative(&entry.source_file.stored_path)?;
+                    pending.push(entry);
+                }
+            }
+        }
     }
     Ok(pending)
 }
@@ -359,7 +447,43 @@ pub fn inbox_list_pending(workspace_path: String) -> AppResult<Vec<InboxEntry>> 
 #[tauri::command]
 pub fn inbox_save_analysis(workspace_path: String, entry: InboxEntry) -> AppResult<()> {
     let root = normalize_workspace_path_public(&workspace_path)?;
-    save_entry_json(&root, &entry)
+    let _guard = inbox_lock(&root)?;
+    let mut pending = read_pending(&root, &entry.id)?;
+    pending.pipeline = entry.pipeline;
+    save_entry_json(&root, &pending)
+}
+
+fn attach_and_finish(
+    root: &Path,
+    mut entry: InboxEntry,
+    source: &Path,
+    record_path: &str,
+) -> AppResult<WorkspaceSnapshot> {
+    let dir = crate::attachments::resolve_attachments_dir(root, record_path)?;
+    let dir = safe_join_relative(root, &relative_path(root, &dir)?)?;
+    let name = source
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("收件箱原件名无效。")?;
+    let hash = hash_file(source, false)?;
+    let dest = store_file(
+        &dir,
+        name,
+        fs::File::open(source).map_err(stringify)?,
+        Some(&hash),
+    )?;
+    if hash_file(&dest, false)? != hash {
+        return Err("归档附件校验失败，原件仍在收件箱。".into());
+    }
+    entry.source_file.stored_path = relative_path(root, &dest)?;
+    entry.source_file.content_hash = Some(hash);
+    entry.user_decision = "confirmed".into();
+    save_entry_json(root, &entry)?;
+    // 完成标记先于原件清理。中断后已处理项不能再次建档。
+    fs::remove_file(pending_path(root, &entry.id)?)
+        .map_err(|e| format!("归档完成，清理待处理条目失败：{e}"))?;
+    fs::remove_file(source).map_err(|e| format!("归档完成，清理原件副本失败：{e}"))?;
+    crate::record_index::with_index(root, |index| Ok(index.snapshot()))
 }
 
 #[tauri::command]
@@ -367,42 +491,37 @@ pub fn inbox_confirm_create(
     workspace_path: String,
     inbox_id: String,
     module_key: String,
-    fields: Map<String, Value>,
+    mut fields: Map<String, Value>,
     body: String,
 ) -> AppResult<WorkspaceSnapshot> {
     let root = normalize_workspace_path_public(&workspace_path)?;
-
-    // 1. Load inbox entry
-    let pending_path = pending_dir(&root).join(format!("{}.json", inbox_id));
-    if !pending_path.exists() {
-        return Err(format!("收件箱条目不存在：{}", inbox_id));
-    }
-    let raw = fs::read_to_string(&pending_path).map_err(stringify)?;
-    let mut entry: InboxEntry = serde_json::from_str(&raw).map_err(stringify)?;
-
-    // 2. Create the record using the same path and ID logic as normal form saves.
-    let (target, _) = create_record_internal(&root, &module_key, fields, body)?;
-
-    // 3. Move source file to record's attachments
-    let source_file_path = PathBuf::from(&entry.source_file.stored_path);
-    if source_file_path.exists() {
-        let attachments_dir = resolve_attachments_dir_for_record(&root, &target);
-        let moved = move_source_to_dir(&source_file_path, &attachments_dir)?;
-        entry.source_file.stored_path = moved.to_string_lossy().to_string();
-    }
-
-    // 4. Mark as confirmed and move to processed
-    entry.user_decision = "confirmed".to_string();
-    let processed_month_dir =
-        processed_dir(&root).join(entry.created_at.chars().take(7).collect::<String>());
-    fs::create_dir_all(&processed_month_dir).map_err(stringify)?;
-    let processed_path = processed_month_dir.join(format!("{}.json", entry.id));
-    write_json(&processed_path, &entry)?;
-
-    // Remove from pending
-    let _ = fs::remove_file(&pending_path);
-
-    load_snapshot(&root)
+    let _guard = inbox_lock(&root)?;
+    let entry = read_pending(&root, &inbox_id)?;
+    let source = verified_source(&root, &entry)?;
+    let prior = crate::record_index::with_index(&root, |index| {
+        let mut created = index.records().filter(|r| {
+            r.fields.get("_inbox_id").and_then(Value::as_str) == Some(inbox_id.as_str())
+        });
+        let id = created.next().map(|r| r.id.clone());
+        if created.next().is_some() {
+            return Err("同一材料已关联多份记录，请核实。".into());
+        }
+        Ok(id)
+    })?;
+    let path = if let Some(id) = prior {
+        let record = record_by_id(&root, &id)?;
+        if record.module != module_key
+            || record.fields.get("_inbox_id").and_then(Value::as_str) != Some(inbox_id.as_str())
+        {
+            return Err("已有建档记录与本次确认冲突，请核实后关联原件。".into());
+        }
+        record.path.ok_or("已有记录缺少路径。")?
+    } else {
+        fields.insert("_inbox_id".into(), Value::String(inbox_id));
+        let (target, _) = create_record_internal(&root, &module_key, fields, body)?;
+        relative_path(&root, &target)?
+    };
+    attach_and_finish(&root, entry, &source, &path)
 }
 
 #[tauri::command]
@@ -413,143 +532,77 @@ pub fn inbox_confirm_attach(
     target_module: String,
 ) -> AppResult<WorkspaceSnapshot> {
     let root = normalize_workspace_path_public(&workspace_path)?;
-
-    // 1. Load inbox entry
-    let pending_path = pending_dir(&root).join(format!("{}.json", inbox_id));
-    if !pending_path.exists() {
-        return Err(format!("收件箱条目不存在：{}", inbox_id));
+    let _guard = inbox_lock(&root)?;
+    let entry = read_pending(&root, &inbox_id)?;
+    let source = verified_source(&root, &entry)?;
+    let record = record_by_id(&root, &target_record_id)?;
+    if record.module != target_module {
+        return Err("目标记录模块不匹配。".into());
     }
-    let raw = fs::read_to_string(&pending_path).map_err(stringify)?;
-    let mut entry: InboxEntry = serde_json::from_str(&raw).map_err(stringify)?;
-
-    // 2. Find target record by ID — scan existing records
-    let snapshot = load_snapshot(&root)?;
-    let target_record = snapshot
-        .records
-        .iter()
-        .find(|r| r.id == target_record_id && r.module == target_module);
-    let record_path_str = match target_record {
-        Some(record) => record
-            .path
-            .as_ref()
-            .ok_or_else(|| format!("目标记录无路径：{}", target_record_id))?,
-        None => return Err(format!("未找到目标记录：{}", target_record_id)),
-    };
-    let record_abs = root.join(record_path_str);
-    if !record_abs.exists() {
-        return Err(format!("目标记录文件不存在：{}", record_path_str));
-    }
-
-    // 3. Move source file to target record's attachments
-    let source_file_path = PathBuf::from(&entry.source_file.stored_path);
-    if source_file_path.exists() {
-        let attachments_dir = resolve_attachments_dir_for_record(&root, &record_abs);
-        let moved = move_source_to_dir(&source_file_path, &attachments_dir)?;
-        entry.source_file.stored_path = moved.to_string_lossy().to_string();
-    }
-
-    // 4. Mark as confirmed and move to processed
-    entry.user_decision = "confirmed".to_string();
-    let processed_month_dir =
-        processed_dir(&root).join(entry.created_at.chars().take(7).collect::<String>());
-    fs::create_dir_all(&processed_month_dir).map_err(stringify)?;
-    let processed_path = processed_month_dir.join(format!("{}.json", entry.id));
-    write_json(&processed_path, &entry)?;
-
-    // Remove from pending
-    let _ = fs::remove_file(&pending_path);
-
-    load_snapshot(&root)
+    attach_and_finish(
+        &root,
+        entry,
+        &source,
+        record.path.as_deref().ok_or("目标记录缺少路径。")?,
+    )
 }
 
 #[tauri::command]
 pub fn inbox_skip(workspace_path: String, inbox_id: String) -> AppResult<()> {
     let root = normalize_workspace_path_public(&workspace_path)?;
-
-    let pending_path = pending_dir(&root).join(format!("{}.json", inbox_id));
-    if !pending_path.exists() {
-        return Err(format!("收件箱条目不存在：{}", inbox_id));
-    }
-    let raw = fs::read_to_string(&pending_path).map_err(stringify)?;
-    let mut entry: InboxEntry = serde_json::from_str(&raw).map_err(stringify)?;
-
-    entry.user_decision = "skipped".to_string();
-
-    let processed_month_dir =
-        processed_dir(&root).join(entry.created_at.chars().take(7).collect::<String>());
-    fs::create_dir_all(&processed_month_dir).map_err(stringify)?;
-    let processed_path = processed_month_dir.join(format!("{}.json", entry.id));
-    write_json(&processed_path, &entry)?;
-
-    let _ = fs::remove_file(&pending_path);
-
-    Ok(())
+    let _guard = inbox_lock(&root)?;
+    let mut entry = read_pending(&root, &inbox_id)?;
+    entry.user_decision = "skipped".into();
+    save_entry_json(&root, &entry)?;
+    fs::remove_file(pending_path(&root, &inbox_id)?).map_err(stringify)
 }
 
 #[tauri::command]
 pub fn inbox_list_processed(workspace_path: String, month: String) -> AppResult<Vec<InboxEntry>> {
     let root = normalize_workspace_path_public(&workspace_path)?;
-    let dir = processed_dir(&root).join(&month);
+    validate_name(&month)?;
+    let dir = safe_join_relative(&root, &format!("inbox/processed/{month}"))?;
     Ok(read_entries_from_dir(&dir))
 }
 
-/// 读取收件箱中已存储文件的文本内容（供纯文本文件使用）
 #[tauri::command]
-pub fn inbox_read_file_text(stored_path: String) -> AppResult<String> {
-    let path = PathBuf::from(&stored_path);
-    if !path.is_file() {
-        return Err(format!("文件不存在：{}", stored_path));
+pub fn inbox_read_file_bytes(
+    workspace_path: String,
+    inbox_id: String,
+) -> AppResult<tauri::ipc::Response> {
+    let root = normalize_workspace_path_public(&workspace_path)?;
+    let entry = read_pending(&root, &inbox_id)?;
+    if entry.source_file.size_bytes > 30 * 1024 * 1024 {
+        return Err("文件超过 30 MB，请拆分后重试。".into());
     }
-    fs::read_to_string(&path).map_err(stringify)
+    let path = verified_source(&root, &entry)?;
+    Ok(tauri::ipc::Response::new(
+        fs::read(path).map_err(stringify)?,
+    ))
 }
 
-/// 读取文件的 base64 编码字节（供前端处理 PDF/DOCX 等二进制格式）
-#[tauri::command]
-pub fn inbox_read_file_base64(stored_path: String) -> AppResult<String> {
-    use base64::Engine;
-    let path = PathBuf::from(&stored_path);
-    if !path.is_file() {
-        return Err(format!("文件不存在：{}", stored_path));
-    }
-    let bytes = fs::read(&path).map_err(stringify)?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
-}
-
-/// 清空所有待处理的收件箱条目
 #[tauri::command]
 pub fn inbox_clear_all(workspace_path: String) -> AppResult<()> {
     let root = normalize_workspace_path_public(&workspace_path)?;
-    let pending = pending_dir(&root);
-    if pending.exists() {
-        // 删除所有 pending JSON 和对应的源文件
-        if let Ok(entries) = fs::read_dir(&pending) {
-            for item in entries.flatten() {
-                let json_path = item.path();
-                if json_path.extension().and_then(|e| e.to_str()) == Some("json") {
-                    // 尝试读取条目以获取源文件路径
-                    if let Ok(raw) = fs::read_to_string(&json_path) {
-                        if let Ok(entry) = serde_json::from_str::<InboxEntry>(&raw) {
-                            let src = PathBuf::from(&entry.source_file.stored_path);
-                            if src.exists() {
-                                let _ = fs::remove_file(&src);
-                            }
-                        }
-                    }
-                    let _ = fs::remove_file(&json_path);
-                }
-            }
-        }
-    }
-    // 清空 sources 目录
-    let sources = sources_dir(&root);
-    if sources.exists() {
-        let _ = fs::remove_dir_all(&sources);
-        let _ = fs::create_dir_all(&sources);
+    let _guard = inbox_lock(&root)?;
+    let pending = inbox_list_pending(workspace_path)?;
+    let paths = pending
+        .iter()
+        .filter(|entry| entry.user_decision == "pending")
+        .map(|entry| {
+            Ok((
+                pending_path(&root, &entry.id)?,
+                verified_source(&root, entry)?,
+            ))
+        })
+        .collect::<AppResult<Vec<_>>>()?;
+    for (json, source) in paths {
+        fs::remove_file(source).map_err(stringify)?;
+        fs::remove_file(json).map_err(stringify)?;
     }
     Ok(())
 }
 
-/// 从收件箱导入文件（通过文件路径，用于 Tauri 拖拽场景）
 #[tauri::command]
 pub fn inbox_import_file_by_path(
     workspace_path: String,
@@ -558,71 +611,24 @@ pub fn inbox_import_file_by_path(
     let root = normalize_workspace_path_public(&workspace_path)?;
     let src = PathBuf::from(&source_path);
     if !src.is_file() {
-        return Err(format!("源文件不存在：{}", source_path));
+        return Err(format!("源文件不存在：{source_path}"));
     }
-
-    let original_name = src
+    let name = src
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or("unknown")
+        .ok_or("源文件名无效。")?
         .to_string();
-    let metadata = fs::metadata(&src).map_err(stringify)?;
-    let content_hash = content_hash_file(&src)?;
-
-    if let Some(existing) =
-        find_existing_pending_entry(&root, &original_name, metadata.len(), &content_hash)
-    {
-        return Ok(existing);
-    }
-
-    let dest_dir = sources_dir(&root);
-    fs::create_dir_all(&dest_dir).map_err(stringify)?;
-
-    let mut dest = dest_dir.join(&original_name);
-    if dest.exists() {
-        let stem = Path::new(&original_name)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("file")
-            .to_string();
-        let ext = Path::new(&original_name)
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(|s| format!(".{}", s))
-            .unwrap_or_default();
-        for idx in 1..=999 {
-            let candidate = dest_dir.join(format!("{}-{}{}", stem, idx, ext));
-            if !candidate.exists() {
-                dest = candidate;
-                break;
-            }
-        }
-    }
-
-    fs::copy(&src, &dest).map_err(stringify)?;
-    let mime_type = guess_mime_type(&original_name);
-    let inbox_id = next_inbox_id(&root);
-    let now = Local::now();
-
-    let entry = InboxEntry {
-        id: inbox_id,
-        created_at: now.format("%Y-%m-%dT%H:%M:%S").to_string(),
-        source_file: InboxSourceFile {
-            original_name,
-            stored_path: dest.to_string_lossy().to_string(),
-            size_bytes: metadata.len(),
-            mime_type,
-            content_hash: Some(content_hash),
-        },
-        pipeline: None,
-        user_decision: "pending".to_string(),
-    };
-
-    save_entry_json(&root, &entry)?;
-    Ok(entry)
+    let mime = guess_mime_type(&name);
+    import_source(
+        &root,
+        name,
+        fs::metadata(&src).map_err(stringify)?.len(),
+        mime,
+        hash_file(&src, false)?,
+        fs::File::open(src).map_err(stringify)?,
+    )
 }
 
-/// 从字节数据导入文件（用于 webview 文件选择器，无法获取文件路径的场景）
 #[tauri::command]
 pub fn inbox_import_from_bytes(
     workspace_path: String,
@@ -633,60 +639,16 @@ pub fn inbox_import_from_bytes(
     use base64::Engine;
     let root = normalize_workspace_path_public(&workspace_path)?;
     let bytes = base64::engine::general_purpose::STANDARD
-        .decode(&file_bytes_base64)
-        .map_err(|e| format!("base64 解码失败：{}", e))?;
-    let content_hash = content_hash_bytes(&bytes);
-
-    if let Some(existing) =
-        find_existing_pending_entry(&root, &file_name, bytes.len() as u64, &content_hash)
-    {
-        return Ok(existing);
-    }
-
-    let dest_dir = sources_dir(&root);
-    fs::create_dir_all(&dest_dir).map_err(stringify)?;
-
-    let mut dest = dest_dir.join(&file_name);
-    if dest.exists() {
-        let stem = Path::new(&file_name)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("file")
-            .to_string();
-        let ext = Path::new(&file_name)
-            .extension()
-            .and_then(|s| s.to_str())
-            .map(|s| format!(".{}", s))
-            .unwrap_or_default();
-        for idx in 1..=999 {
-            let candidate = dest_dir.join(format!("{}-{}{}", stem, idx, ext));
-            if !candidate.exists() {
-                dest = candidate;
-                break;
-            }
-        }
-    }
-
-    fs::write(&dest, &bytes).map_err(stringify)?;
-    let inbox_id = next_inbox_id(&root);
-    let now = Local::now();
-
-    let entry = InboxEntry {
-        id: inbox_id,
-        created_at: now.format("%Y-%m-%dT%H:%M:%S").to_string(),
-        source_file: InboxSourceFile {
-            original_name: file_name,
-            stored_path: dest.to_string_lossy().to_string(),
-            size_bytes: bytes.len() as u64,
-            mime_type,
-            content_hash: Some(content_hash),
-        },
-        pipeline: None,
-        user_decision: "pending".to_string(),
-    };
-
-    save_entry_json(&root, &entry)?;
-    Ok(entry)
+        .decode(file_bytes_base64)
+        .map_err(|e| format!("base64 解码失败：{e}"))?;
+    import_source(
+        &root,
+        file_name,
+        bytes.len() as u64,
+        mime_type,
+        format!("sha256:{:x}", Sha256::digest(&bytes)),
+        bytes.as_slice(),
+    )
 }
 
 /// 更新收件箱条目的 pipeline 结果
@@ -697,37 +659,51 @@ pub fn inbox_update_pipeline(
     pipeline: Value,
 ) -> AppResult<()> {
     let root = normalize_workspace_path_public(&workspace_path)?;
-    let pending_path = pending_dir(&root).join(format!("{}.json", inbox_id));
-    if !pending_path.exists() {
-        return Err(format!("收件箱条目不存在：{}", inbox_id));
-    }
-    let raw = fs::read_to_string(&pending_path).map_err(stringify)?;
-    let mut entry: InboxEntry = serde_json::from_str(&raw).map_err(stringify)?;
+    let _guard = inbox_lock(&root)?;
+    let mut entry = read_pending(&root, &inbox_id)?;
     entry.pipeline = Some(pipeline);
     save_entry_json(&root, &entry)
 }
 
-/// 更新收件箱条目状态
 #[tauri::command]
 pub fn inbox_update_status(
     workspace_path: String,
     inbox_id: String,
     status: String,
-) -> AppResult<()> {
+    month: Option<String>,
+) -> AppResult<Option<InboxEntry>> {
+    if status == "skipped" {
+        return inbox_skip(workspace_path, inbox_id).map(|_| None);
+    }
+    if status != "pending" {
+        return Err("请通过新建或关联记录完成归档。".into());
+    }
     let root = normalize_workspace_path_public(&workspace_path)?;
-    let pending_path = pending_dir(&root).join(format!("{}.json", inbox_id));
-    if !pending_path.exists() {
-        return Err(format!("收件箱条目不存在：{}", inbox_id));
+    let _guard = inbox_lock(&root)?;
+    let Some(month) = month else {
+        return read_pending(&root, &inbox_id).map(Some);
+    };
+    validate_name(&month)?;
+    let pending = pending_path(&root, &inbox_id)?;
+    let processed = safe_join_relative(&root, &format!("inbox/processed/{month}/{inbox_id}.json"))?;
+    let mut entry: InboxEntry =
+        serde_json::from_slice(&fs::read(&processed).map_err(stringify)?).map_err(stringify)?;
+    if entry.id != inbox_id
+        || entry.user_decision != "skipped"
+        || processed_entry_path(&root, &entry) != processed
+        || pending.try_exists().map_err(stringify)?
+    {
+        return Err("材料状态已变化，请刷新收件箱。".into());
     }
-    let raw = fs::read_to_string(&pending_path).map_err(stringify)?;
-    let mut entry: InboxEntry = serde_json::from_str(&raw).map_err(stringify)?;
-    entry.user_decision = status;
-    let is_pending = entry.user_decision == "pending";
+    verified_source(&root, &entry)?;
+    entry.source_file.stored_path = source_relative(&entry.source_file.stored_path)?;
+    entry.user_decision = "pending".into();
     save_entry_json(&root, &entry)?;
-    if !is_pending {
-        let _ = fs::remove_file(&pending_path);
+    if let Err(error) = fs::remove_file(processed) {
+        fs::remove_file(pending).map_err(stringify)?;
+        return Err(stringify(error));
     }
-    Ok(())
+    Ok(Some(entry))
 }
 
 #[cfg(test)]
@@ -738,15 +714,263 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_workspace() -> PathBuf {
+        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let key = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("system time before unix epoch")
             .as_nanos();
         std::env::temp_dir().join(format!(
-            "legalbiz-inbox-test-{}-{}",
+            "legalbiz-inbox-test-{}-{}-{key}",
             std::process::id(),
             nanos
         ))
+    }
+
+    fn setup() -> (PathBuf, String, InboxEntry) {
+        let root = temp_workspace();
+        crate::workspace::create_workspace_dirs(&root).unwrap();
+        let path = root.to_string_lossy().to_string();
+        let entry = inbox_import_from_bytes(
+            path.clone(),
+            "合同.txt".into(),
+            "text/plain".into(),
+            base64::engine::general_purpose::STANDARD.encode(b"sample"),
+        )
+        .unwrap();
+        (root, path, entry)
+    }
+
+    #[test]
+    fn skipped_survives_reopen_and_only_restores_verified_material() {
+        let (root, path, entry) = setup();
+        inbox_skip(path.clone(), entry.id.clone()).unwrap();
+        inbox_clear_all(path.clone()).unwrap();
+        let restored = || {
+            inbox_update_status(
+                path.clone(),
+                entry.id.clone(),
+                "pending".into(),
+                Some(entry.created_at[..7].into()),
+            )
+        };
+        assert_eq!(
+            inbox_list_pending(path.clone()).unwrap()[0].user_decision,
+            "skipped"
+        );
+        let src = root.join(&entry.source_file.stored_path);
+        fs::write(&src, b"change").unwrap();
+        assert!(restored().is_err());
+        assert!(processed_entry_path(&root, &entry).exists());
+        assert!(!pending_path(&root, &entry.id).unwrap().exists());
+        fs::write(&src, b"sample").unwrap();
+        assert_eq!(restored().unwrap().unwrap().user_decision, "pending");
+        assert!(inbox_read_file_bytes(path.clone(), entry.id.clone()).is_ok());
+        assert!(restored().is_err());
+        assert_eq!(inbox_list_pending(path).unwrap().len(), 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn copied_workspace_never_touches_legacy_source() {
+        let (source, _, old) = setup();
+        let (copy, path, mut entry) = setup();
+        assert_eq!(entry.source_file.stored_path, "inbox/sources/合同.txt");
+        entry.source_file.stored_path = source
+            .join(&old.source_file.stored_path)
+            .to_string_lossy()
+            .to_string();
+        save_entry_json(&copy, &entry).unwrap();
+        assert_eq!(
+            source_relative(r"C:\Users\user\案件\inbox\sources\合同.txt").unwrap(),
+            "inbox/sources/合同.txt"
+        );
+        assert!(source_relative("inbox/sources/../../config.json").is_err());
+        assert_eq!(
+            verified_source(&copy, &entry).unwrap(),
+            copy.join("inbox/sources/合同.txt")
+        );
+        inbox_clear_all(path).unwrap();
+        assert!(source.join(&old.source_file.stored_path).is_file());
+        assert!(!copy.join("inbox/sources/合同.txt").exists());
+        fs::remove_dir_all(source).unwrap();
+        fs::remove_dir_all(copy).unwrap();
+    }
+
+    #[test]
+    fn missing_or_changed_material_never_creates_record() {
+        let (root, path, entry) = setup();
+        let source = root.join(&entry.source_file.stored_path);
+        let confirm = || {
+            inbox_confirm_create(
+                path.clone(),
+                entry.id.clone(),
+                "non_litigation".into(),
+                json!({"title":"咨询"}).as_object().unwrap().clone(),
+                String::new(),
+            )
+        };
+        fs::write(&source, b"change").unwrap();
+        assert!(confirm().unwrap_err().contains("校验"));
+        fs::remove_file(source).unwrap();
+        assert!(confirm().unwrap_err().contains("原件"));
+        assert_eq!(inbox_list_pending(path).unwrap().len(), 1);
+        assert!(crate::workspace::load_snapshot(&root)
+            .unwrap()
+            .records
+            .is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn failed_status_write_reuses_record_and_attachment_after_restart() {
+        let (root, path, entry) = setup();
+        let blocker = processed_entry_path(&root, &entry)
+            .parent()
+            .unwrap()
+            .to_owned();
+        fs::write(&blocker, b"occupied").unwrap();
+        let confirm = || {
+            inbox_confirm_create(
+                path.clone(),
+                entry.id.clone(),
+                "non_litigation".into(),
+                json!({"title":"咨询"}).as_object().unwrap().clone(),
+                String::new(),
+            )
+        };
+        assert!(confirm().is_err());
+        assert!(root.join(&entry.source_file.stored_path).exists());
+        assert_eq!(
+            crate::workspace::load_snapshot(&root)
+                .unwrap()
+                .records
+                .len(),
+            1
+        );
+        fs::remove_file(blocker).unwrap();
+        let snapshot = confirm().unwrap();
+        assert_eq!(snapshot.records.len(), 1);
+        let dir = root
+            .join(snapshot.records[0].path.as_ref().unwrap())
+            .parent()
+            .unwrap()
+            .join("attachments");
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+        assert!(confirm().is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn stale_note_edit_and_delete_are_rejected_and_external_metadata_survives() {
+        use crate::notes::{note_delete, note_list, note_save, note_update};
+        let (root, path, _) = setup();
+        let note = note_save(
+            path.clone(),
+            "标题".into(),
+            "原正文".into(),
+            vec![],
+            None,
+            None,
+        )
+        .unwrap();
+        let old = note_list(path.clone()).unwrap()[0].revision.clone();
+        let file = root.join(&note);
+        let raw = fs::read_to_string(&file)
+            .unwrap()
+            .replace("原正文", "外部正文")
+            .replace("title:", "extra: 保留字段\ntitle:");
+        fs::write(&file, &raw).unwrap();
+        let trash = root.join(".legalbiz/trash/旧案件/notes");
+        fs::create_dir_all(&trash).unwrap();
+        fs::write(trash.join("note.md"), &raw).unwrap();
+        let update = |rev| {
+            note_update(
+                path.clone(),
+                note.clone(),
+                String::new(),
+                "新正文".into(),
+                vec![],
+                None,
+                None,
+                rev,
+            )
+        };
+        assert!(update(None).is_err());
+        assert!(update(Some(old.clone())).is_err());
+        assert!(
+            crate::notes::note_read_body(path.clone(), note.clone(), Some(old.clone())).is_err()
+        );
+        assert!(note_delete(path.clone(), note.clone(), Some(old)).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), raw);
+        let listed = note_list(path.clone()).unwrap();
+        assert_eq!(listed.len(), 1);
+        update(Some(listed[0].revision.clone())).unwrap();
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("标题") && text.contains("保留字段") && text.contains("新正文"));
+        let rev = note_list(path.clone()).unwrap()[0].revision.clone();
+        note_delete(path, note, Some(rev)).unwrap();
+        assert!(!file.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn notes_and_drafts_follow_actual_matter_across_years_and_do_not_overwrite() {
+        use crate::notes::{note_save, note_update};
+        let (root, path, _) = setup();
+        let (target, id) = create_record_internal(
+            &root,
+            "non_litigation",
+            json!({"title":"咨询","received_at":"2014-03-20"})
+                .as_object()
+                .unwrap()
+                .clone(),
+            String::new(),
+        )
+        .unwrap();
+        let matter = target.parent().unwrap();
+        assert!(matter.starts_with(root.join("matters/2014")));
+        let note = note_save(
+            path.clone(),
+            "笔记".into(),
+            "甲".into(),
+            vec![],
+            Some(id.clone()),
+            Some("non_litigation".into()),
+        )
+        .unwrap();
+        assert!(root.join(&note).starts_with(matter.join("notes")));
+        let revision = crate::notes::note_list(path.clone()).unwrap()[0]
+            .revision
+            .clone();
+        let note = note_update(
+            path.clone(),
+            note,
+            "笔记".into(),
+            "乙".into(),
+            vec![],
+            Some(id.clone()),
+            Some("non_litigation".into()),
+            Some(revision),
+        )
+        .unwrap();
+        assert!(fs::read_to_string(root.join(&note)).unwrap().contains("乙"));
+        let save = |data: &str| {
+            crate::drafting::drafting_save_draft(
+                path.clone(),
+                base64::engine::general_purpose::STANDARD.encode(data),
+                "同名/协议".into(),
+                Some(id.clone()),
+            )
+            .unwrap()
+        };
+        let first = save("一");
+        let second = save("二");
+        assert_ne!(first, second);
+        assert!(root.join(&first).starts_with(matter.join("drafts")));
+        assert_eq!(fs::read_to_string(root.join(first)).unwrap(), "一");
+        assert_eq!(fs::read_to_string(root.join(second)).unwrap(), "二");
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

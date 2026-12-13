@@ -1,8 +1,10 @@
 use chrono::Local;
 use serde::Serialize;
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 use std::fs;
-use std::path::Path;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
 use crate::workspace::{render_markdown, safe_join_relative, split_frontmatter, stringify};
@@ -19,6 +21,7 @@ pub struct NoteSummary {
     pub related_records: Vec<String>,
     pub path: String,
     pub body_preview: String,
+    pub revision: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -29,55 +32,115 @@ fn now_iso() -> String {
     Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
-fn next_note_id(root: &Path) -> String {
-    let year = Local::now().format("%Y").to_string();
-    let prefix = format!("NOTE-{}-", year);
-    let mut highest = 0u32;
-
-    let scan_dirs = vec![root.join("notes"), root.join("matters")];
-    for dir in scan_dirs {
-        if !dir.exists() {
-            continue;
+/// 根据工作区中实际的案件路径定位笔记和草稿，不能从创建日期推算案件年份。
+pub(crate) fn related_dir(
+    root: &Path,
+    record_id: Option<&str>,
+    module: Option<&str>,
+    folder: &str,
+    fallback: &str,
+) -> AppResult<PathBuf> {
+    if let Some(id) = record_id.filter(|s| !s.trim().is_empty()) {
+        let record = crate::workspace::record_by_id(root, id)?;
+        if module.is_some_and(|m| !m.is_empty() && m != record.module) {
+            return Err("关联记录类型已改变，请刷新后重试。".into());
         }
-        for entry in WalkDir::new(&dir)
-            .max_depth(6)
-            .into_iter()
-            .filter_map(Result::ok)
-            .filter(|e| e.file_type().is_file())
-        {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("md") {
-                continue;
-            }
-            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                if let Some(suffix) = stem.strip_prefix(&prefix) {
-                    if let Ok(num) = suffix.parse::<u32>() {
-                        if num > highest {
-                            highest = num;
-                        }
-                    }
-                }
-            }
-            // Also check inside frontmatter
-            if let Ok(raw) = fs::read_to_string(path) {
-                if let Some((fm, _)) = split_frontmatter(&raw) {
-                    if let Ok(val) = serde_yaml::from_str::<Value>(fm) {
-                        if let Some(id) = val.get("id").and_then(Value::as_str) {
-                            if let Some(suffix) = id.strip_prefix(&prefix) {
-                                if let Ok(num) = suffix.parse::<u32>() {
-                                    if num > highest {
-                                        highest = num;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        if matches!(record.module.as_str(), "litigation" | "non_litigation") {
+            let path = Path::new(record.path.as_deref().ok_or("案件记录缺少路径。")?);
+            let dir = path.parent().ok_or("案件目录无效。")?.join(folder);
+            return safe_join_relative(root, &dir.to_string_lossy());
         }
     }
+    safe_join_relative(root, fallback)
+}
 
-    format!("NOTE-{}-{:04}", year, highest + 1)
+fn new_note(path: &Path, content: &str) -> AppResult<()> {
+    let mut file =
+        fs::File::create_new(path).map_err(|e| format!("无法新建笔记，原文件未覆盖：{e}"))?;
+    if let Err(e) = file
+        .write_all(content.as_bytes())
+        .and_then(|_| file.sync_all())
+    {
+        drop(file);
+        let _ = fs::remove_file(path);
+        return Err(stringify(e));
+    }
+    Ok(())
+}
+
+fn is_note_path(relative: &Path) -> bool {
+    let parts: Vec<_> = relative.iter().collect();
+    if relative.extension().is_none_or(|s| s != "md") || parts.iter().any(|s| *s == ".legalbiz") {
+        return false;
+    }
+    matches!(parts.as_slice(), [folder, ..] if *folder=="notes")
+        || matches!(parts.as_slice(), [folder,_,_,notes,..] if *folder=="matters" && *notes=="notes")
+}
+
+fn note_target(root: &Path, relative: &str) -> AppResult<PathBuf> {
+    if !is_note_path(Path::new(relative)) {
+        return Err("笔记必须位于工作区笔记目录内。".into());
+    }
+    safe_join_relative(root, relative)
+}
+
+fn lock_notes(root: &Path) -> AppResult<fs::File> {
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(safe_join_relative(root, ".legalbiz/notes.lock")?)
+        .map_err(stringify)?;
+    lock.try_lock()
+        .map_err(|e| format!("笔记正在保存，请稍后重试：{e}"))?;
+    Ok(lock)
+}
+
+fn revision(raw: &str) -> String {
+    format!("{:x}", Sha256::digest(raw.as_bytes()))
+}
+
+fn checked_note(target: &Path, expected: Option<&str>) -> AppResult<String> {
+    let raw = fs::read_to_string(target).map_err(stringify)?;
+    if expected != Some(revision(&raw).as_str()) {
+        return Err("笔记已被修改，请保留当前草稿，刷新并核对后再操作。".into());
+    }
+    Ok(raw)
+}
+
+fn note_paths(root: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    ["notes", "matters"]
+        .into_iter()
+        .flat_map(move |name| {
+            WalkDir::new(root.join(name))
+                .max_depth(6)
+                .follow_root_links(false)
+                .into_iter()
+                .filter_entry(move |entry| {
+                    entry.file_name() != ".legalbiz"
+                        && (name == "notes" || entry.depth() != 3 || entry.file_name() == "notes")
+                })
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_type().is_file())
+                .map(|entry| entry.into_path())
+        })
+        .filter(move |path| path.strip_prefix(root).is_ok_and(is_note_path))
+}
+
+fn next_note_id(root: &Path) -> AppResult<String> {
+    let prefix = format!("NOTE-{}-", Local::now().format("%Y"));
+    let mut highest = 0u32;
+    for path in note_paths(root) {
+        let sequence = |id: &str| id.strip_prefix(&prefix).and_then(|n| n.parse::<u32>().ok());
+        if let Some(n) = path.file_stem().and_then(|s| s.to_str()).and_then(sequence) {
+            highest = highest.max(n);
+        } else if let Some(n) = parse_note(root, &path).and_then(|note| sequence(&note.id)) {
+            highest = highest.max(n);
+        }
+    }
+    let next = highest.checked_add(1).ok_or("笔记编号已用尽。")?;
+    Ok(format!("{prefix}{next:04}"))
 }
 
 fn parse_note(root: &Path, path: &Path) -> Option<NoteSummary> {
@@ -131,7 +194,7 @@ fn parse_note(root: &Path, path: &Path) -> Option<NoteSummary> {
         .strip_prefix(root)
         .unwrap_or(path)
         .to_string_lossy()
-        .to_string();
+        .replace('\\', "/");
     let trimmed_body = body.trim();
     let preview: String = trimmed_body.chars().take(200).collect();
 
@@ -144,43 +207,15 @@ fn parse_note(root: &Path, path: &Path) -> Option<NoteSummary> {
         related_records,
         path: relative,
         body_preview: preview,
+        revision: revision(&raw),
     })
 }
 
 fn collect_notes(root: &Path) -> Vec<NoteSummary> {
-    let mut notes = Vec::new();
-    let scan_dirs: Vec<std::path::PathBuf> = vec![root.join("notes"), root.join("matters")];
-    for dir in scan_dirs {
-        if !dir.exists() {
-            continue;
-        }
-        for entry in WalkDir::new(&dir)
-            .max_depth(6)
-            .into_iter()
-            .filter_map(Result::ok)
-            .filter(|e| e.file_type().is_file())
-        {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("md") {
-                continue;
-            }
-            // Only collect files inside a "notes" directory
-            let in_notes_dir = path.components().any(|c| {
-                c.as_os_str()
-                    .to_str()
-                    .map(|s| s == "notes")
-                    .unwrap_or(false)
-            });
-            if !in_notes_dir {
-                continue;
-            }
-            if let Some(note) = parse_note(root, path) {
-                if !note.id.is_empty() {
-                    notes.push(note);
-                }
-            }
-        }
-    }
+    let mut notes: Vec<_> = note_paths(root)
+        .filter_map(|path| parse_note(root, &path))
+        .filter(|note| !note.id.is_empty())
+        .collect();
     notes.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     notes
 }
@@ -199,23 +234,18 @@ pub fn note_save(
     related_module: Option<String>,
 ) -> AppResult<String> {
     let root = normalize_workspace_path_public(&workspace_path)?;
-    let id = next_note_id(&root);
+    let _lock = lock_notes(&root)?;
+    let id = next_note_id(&root)?;
     let now = now_iso();
     let year = &now[..4];
 
-    // Determine save path
-    // B3: When related_records is non-empty, save to per-matter notes directory
-    let save_dir =
-        if let (Some(ref record_id), Some(ref module)) = (&related_record_id, &related_module) {
-            if module == "litigation" || module == "non_litigation" {
-                root.join("matters").join(year).join(record_id).join("notes")
-            } else {
-                root.join("notes").join(year)
-            }
-        } else {
-            root.join("notes").join(year)
-        };
-
+    let save_dir = related_dir(
+        &root,
+        related_record_id.as_deref(),
+        related_module.as_deref(),
+        "notes",
+        &format!("notes/{year}"),
+    )?;
     fs::create_dir_all(&save_dir).map_err(stringify)?;
     let target = save_dir.join(format!("{}.md", id));
 
@@ -243,13 +273,13 @@ pub fn note_save(
     fields.insert("source".into(), Value::String("quick_note".into()));
 
     let md = render_markdown(&fields, &body)?;
-    fs::write(&target, md).map_err(stringify)?;
+    new_note(&target, &md)?;
 
     let relative = target
         .strip_prefix(&root)
         .unwrap_or(&target)
         .to_string_lossy()
-        .to_string();
+        .replace('\\', "/");
     Ok(relative)
 }
 
@@ -262,15 +292,17 @@ pub fn note_update(
     tags: Vec<String>,
     related_record_id: Option<String>,
     related_module: Option<String>,
+    expected_revision: Option<String>,
 ) -> AppResult<String> {
     let root = normalize_workspace_path_public(&workspace_path)?;
-    let target = safe_join_relative(&root, note_path.trim())?;
+    let _lock = lock_notes(&root)?;
+    let target = note_target(&root, note_path.trim())?;
     if !target.exists() {
         return Err(format!("笔记文件不存在：{}", note_path));
     }
 
     // Read existing to preserve id and created_at
-    let raw = fs::read_to_string(&target).map_err(stringify)?;
+    let raw = checked_note(&target, expected_revision.as_deref())?;
     let (fm, _) = split_frontmatter(&raw).ok_or("笔记缺少 frontmatter".to_string())?;
     let existing: Value = serde_yaml::from_str(fm).map_err(stringify)?;
     let existing_map = existing.as_object().ok_or("frontmatter 格式异常")?;
@@ -286,7 +318,7 @@ pub fn note_update(
         .unwrap_or("")
         .to_string();
 
-    let mut fields = Map::new();
+    let mut fields = existing_map.clone();
     fields.insert("id".into(), Value::String(id.clone()));
     fields.insert(
         "title".into(),
@@ -307,68 +339,60 @@ pub fn note_update(
         Value::Array(tags.into_iter().map(Value::String).collect()),
     );
 
-    let mut related: Vec<Value> = existing_map
+    let mut related = existing_map
         .get("related_records")
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    if let Some(ref rid) = related_record_id {
-        if !related.iter().any(|v| v.as_str() == Some(rid)) {
-            related.push(Value::String(rid.clone()));
-        }
+    if !related.is_empty() {
+        related.remove(0);
     }
-    fields.insert("related_records".into(), Value::Array(related.clone()));
-    fields.insert("source".into(), Value::String("quick_note".into()));
-
+    if let Some(rid) = &related_record_id {
+        related.retain(|v| v.as_str() != Some(rid));
+        related.insert(0, Value::String(rid.clone()));
+    }
+    fields.insert("related_records".into(), Value::Array(related));
     let md = render_markdown(&fields, &body)?;
-
-    // B3: Determine if the note should move (global <-> per-matter)
-    let year = created_at[..4].to_string();
-    let new_dir = if !related.is_empty() {
-        // Use the first related record to determine per-matter path
-        let first_rid = related.first().and_then(Value::as_str).unwrap_or("");
-        if !first_rid.is_empty() {
-            let module = related_module.as_deref().unwrap_or("");
-            if module == "litigation" || module == "non_litigation" {
-                root.join("matters").join(year).join(first_rid).join("notes")
-            } else {
-                root.join("notes").join(year)
-            }
-        } else {
-            root.join("notes").join(year)
-        }
-    } else {
-        root.join("notes").join(year)
-    };
-
-    let new_target = new_dir.join(format!("{}.md", id));
-
-    // If the path changed, move the file
-    if new_target != target {
-        fs::create_dir_all(&new_dir).map_err(stringify)?;
-        fs::write(&new_target, md).map_err(stringify)?;
-        // Remove old file
-        let _ = fs::remove_file(&target);
-        let relative = new_target
-            .strip_prefix(&root)
-            .unwrap_or(&new_target)
-            .to_string_lossy()
-            .to_string();
-        Ok(relative)
-    } else {
-        fs::write(&target, md).map_err(stringify)?;
-        Ok(note_path)
+    let year = created_at
+        .get(..4)
+        .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
+        .ok_or("笔记创建年份无效，未修改文件。")?;
+    let new_dir = related_dir(
+        &root,
+        related_record_id.as_deref(),
+        related_module.as_deref(),
+        "notes",
+        &format!("notes/{year}"),
+    )?;
+    let new_target = new_dir.join(target.file_name().ok_or("笔记文件名无效。")?);
+    if new_target == target {
+        crate::workspace::atomic_write(&target, md)?;
+        return Ok(note_path);
     }
+    fs::create_dir_all(&new_dir).map_err(stringify)?;
+    new_note(&new_target, &md)?;
+    if let Err(e) = fs::remove_file(&target) {
+        let _ = fs::remove_file(&new_target);
+        return Err(format!("笔记迁移失败：{e}"));
+    }
+    Ok(new_target
+        .strip_prefix(&root)
+        .map_err(stringify)?
+        .to_string_lossy()
+        .replace('\\', "/"))
 }
 
 #[tauri::command]
-pub fn note_delete(workspace_path: String, note_path: String) -> AppResult<()> {
+pub fn note_delete(
+    workspace_path: String,
+    note_path: String,
+    expected_revision: Option<String>,
+) -> AppResult<()> {
     let root = normalize_workspace_path_public(&workspace_path)?;
-    let target = safe_join_relative(&root, note_path.trim())?;
-    if target.exists() {
-        fs::remove_file(&target).map_err(stringify)?;
-    }
-    Ok(())
+    let _lock = lock_notes(&root)?;
+    let target = note_target(&root, note_path.trim())?;
+    checked_note(&target, expected_revision.as_deref())?;
+    fs::remove_file(&target).map_err(stringify)
 }
 
 #[tauri::command]
@@ -378,13 +402,20 @@ pub fn note_list(workspace_path: String) -> AppResult<Vec<NoteSummary>> {
 }
 
 #[tauri::command]
-pub fn note_read_body(workspace_path: String, note_path: String) -> AppResult<String> {
+pub fn note_read_body(
+    workspace_path: String,
+    note_path: String,
+    expected_revision: Option<String>,
+) -> AppResult<String> {
     let root = normalize_workspace_path_public(&workspace_path)?;
-    let target = safe_join_relative(&root, note_path.trim())?;
+    let target = note_target(&root, note_path.trim())?;
     if !target.exists() {
         return Err("笔记文件不存在".into());
     }
-    let raw = fs::read_to_string(&target).map_err(stringify)?;
+    let raw = match expected_revision.as_deref() {
+        Some(rev) => checked_note(&target, Some(rev))?,
+        None => fs::read_to_string(&target).map_err(stringify)?,
+    };
     match split_frontmatter(&raw) {
         Some((_, body)) => Ok(body.trim().to_string()),
         None => Ok(raw),
@@ -446,21 +477,26 @@ pub fn note_list_folders(workspace_path: String) -> AppResult<Vec<NoteFolder>> {
                 let year_dir = year_entry.path();
                 if let Ok(matter_entries) = fs::read_dir(&year_dir) {
                     for matter_entry in matter_entries.flatten() {
-                        if !matter_entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                        if !matter_entry
+                            .file_type()
+                            .map(|t| t.is_dir())
+                            .unwrap_or(false)
+                        {
                             continue;
                         }
                         let matter_dir = matter_entry.path();
                         let notes_subdir = matter_dir.join("notes");
                         if notes_subdir.exists() {
-                            let matter_id = matter_entry
-                                .file_name()
-                                .to_string_lossy()
-                                .to_string();
+                            let matter_id = matter_entry.file_name().to_string_lossy().to_string();
                             let count = collect_notes_in_dir(&root, &notes_subdir);
                             if count > 0 {
                                 folders.push(NoteFolder {
                                     name: matter_id.clone(),
-                                    path: format!("matters/{}/notes", matter_id),
+                                    path: format!(
+                                        "matters/{}/{}/notes",
+                                        year_entry.file_name().to_string_lossy(),
+                                        matter_id
+                                    ),
                                     note_count: count,
                                 });
                             }
@@ -495,10 +531,7 @@ fn collect_notes_in_dir(root: &Path, dir: &Path) -> usize {
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn note_fulltext_search(
-    workspace_path: String,
-    query: String,
-) -> AppResult<Vec<NoteSummary>> {
+pub fn note_fulltext_search(workspace_path: String, query: String) -> AppResult<Vec<NoteSummary>> {
     let root = normalize_workspace_path_public(&workspace_path)?;
     let q = query.to_lowercase();
     let all = collect_notes(&root);

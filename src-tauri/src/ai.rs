@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use tauri::Manager;
 
@@ -8,8 +10,18 @@ type AppResult<T> = Result<T, String>;
 
 const KEYCHAIN_SERVICE: &str = "com.legalbiz.ai";
 
-fn keychain_username(provider: &str) -> String {
-    format!("provider-{}", provider)
+fn keychain_username(settings: &AiSettings) -> String {
+    let url = settings.base_url.trim().trim_end_matches('/');
+    if url.is_empty() || url == default_base_url(&settings.provider) {
+        format!("provider-{}", settings.provider)
+    } else {
+        // 不同服务地址不能共享密钥。
+        format!(
+            "provider-{}-{:x}",
+            settings.provider,
+            Sha256::digest(url.as_bytes())
+        )
+    }
 }
 
 pub const DEFAULT_SYSTEM_PROMPT: &str = r#"你是法律业务管理系统的字段抽取助手。用户会给你一段中文文本（合同、邮件、起诉状、咨询记录、备忘等）。请按照下方"字段定义"，从原文中精确抽取每个字段的值。
@@ -27,7 +39,7 @@ pub const DEFAULT_SYSTEM_PROMPT: &str = r#"你是法律业务管理系统的字�
 pub struct AiSettings {
     #[serde(default)]
     pub provider: String, // "openai" | "deepseek" | "anthropic" | "doubao" | "custom"
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub api_key: String,
     #[serde(default)]
     pub base_url: String,
@@ -96,96 +108,139 @@ fn ai_settings_path(app: &tauri::AppHandle) -> AppResult<PathBuf> {
     Ok(dir.join("ai.json"))
 }
 
-#[tauri::command]
-pub fn load_ai_settings(app: tauri::AppHandle) -> AiSettings {
-    let path = match ai_settings_path(&app) {
-        Ok(p) => p,
-        Err(_) => return AiSettings::default(),
-    };
-    if !path.exists() {
-        return AiSettings::default();
+fn credential(settings: &AiSettings) -> AppResult<keyring::Entry> {
+    if !cfg!(any(target_os = "macos", target_os = "windows")) {
+        return Err("当前系统未启用原生凭据库。".into());
     }
-    let raw = match fs::read_to_string(&path) {
-        Ok(r) => r,
-        Err(_) => return AiSettings::default(),
-    };
-    let mut settings: AiSettings = serde_json::from_str(&raw).unwrap_or_default();
+    keyring::Entry::new(KEYCHAIN_SERVICE, &keychain_username(settings))
+        .map_err(|e| format!("无法访问系统凭据库：{e}"))
+}
 
-    // Retrieve API key from OS keychain
-    let username = keychain_username(&settings.provider);
-    match keyring::Entry::new(KEYCHAIN_SERVICE, &username) {
-        Ok(entry) => match entry.get_password() {
-            Ok(key) => {
-                settings.api_key = key;
-            }
-            Err(_) => {
-                // Key not found in keychain — check for migration from plaintext
-                if !settings.api_key.is_empty() {
-                    // Migrate: plaintext key exists in JSON, move to keychain
-                    let _ = entry.set_password(&settings.api_key);
-                    settings.api_key = String::new();
-                    // Save the JSON without the key
-                    let cleaned = serde_json::to_string_pretty(&settings).unwrap_or_default();
-                    let _ = fs::write(&path, cleaned);
-                }
-            }
-        },
-        Err(e) => {
-            // Keychain unavailable (e.g. headless Linux) — fall back to file-based storage
-            eprintln!(
-                "Warning: OS keychain unavailable ({}), falling back to file-based API key storage.",
-                e
-            );
-        },
+fn stored_key(settings: &AiSettings) -> AppResult<Option<String>> {
+    if settings.provider.is_empty() {
+        return Ok(None);
     }
+    match credential(settings)?.get_password() {
+        Ok(key) => Ok(Some(key)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(format!("无法读取系统凭据：{e}")),
+    }
+}
 
-    settings
+fn put_key(settings: &AiSettings, migrating: bool) -> AppResult<()> {
+    let key = settings.api_key.trim();
+    if key.is_empty() {
+        return Ok(());
+    }
+    if migrating {
+        if let Some(saved) = stored_key(settings)? {
+            if saved == key {
+                return Ok(());
+            }
+            return Err("发现不同的历史密钥，已保留原配置，请核对后再迁移。".into());
+        }
+    }
+    credential(settings)?
+        .set_password(key)
+        .map_err(|e| format!("系统凭据写入失败：{e}"))?;
+    if stored_key(settings)?.as_deref() != Some(key) {
+        return Err("系统凭据回读校验失败，未清理历史配置。".into());
+    }
+    Ok(())
+}
+
+fn disk_settings(app: &tauri::AppHandle) -> AppResult<Option<AiSettings>> {
+    match fs::read(ai_settings_path(app)?) {
+        Ok(raw) => serde_json::from_slice(&raw)
+            .map(Some)
+            .map_err(|e| format!("AI 配置无法解析，已保留原文件：{e}")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("无法读取 AI 配置：{e}")),
+    }
+}
+
+fn save_public_settings(app: &tauri::AppHandle, mut settings: AiSettings) -> AppResult<AiSettings> {
+    settings.api_key.clear();
+    settings.enabled = stored_key(&settings)?.is_some();
+    let path = ai_settings_path(app)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(crate::stringify)?;
+    }
+    crate::workspace::write_json(&path, &settings)?;
+    Ok(settings)
 }
 
 #[tauri::command]
-pub fn save_ai_settings(app: tauri::AppHandle, settings: AiSettings) -> AppResult<()> {
-    let path = ai_settings_path(&app)?;
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+pub fn load_ai_settings(
+    app: tauri::AppHandle,
+    legacy: Option<AiSettings>,
+) -> AppResult<AiSettings> {
+    let disk = disk_settings(&app)?;
+    if let Some(old) = &disk {
+        put_key(old, true)?;
     }
-
-    // Store API key in OS keychain; only strip from disk if keychain write succeeded.
-    let username = keychain_username(&settings.provider);
-    let keychain_result = keyring::Entry::new(KEYCHAIN_SERVICE, &username);
-    let mut keychain_ok = false;
-    match keychain_result {
-        Ok(entry) => {
-            if settings.api_key.is_empty() {
-                let _ = entry.delete_credential();
-                keychain_ok = true;
-            } else {
-                match entry.set_password(&settings.api_key) {
-                    Ok(()) => {
-                        keychain_ok = true;
-                    }
-                    Err(e) => {
-                        eprintln!("Warning: Failed to store API key in keychain ({}), keeping key in local file as fallback.", e);
-                    }
-                }
-            }
-        }
-        Err(e) => {
-            eprintln!(
-                "Warning: OS keychain unavailable ({}), falling back to file-based API key storage.",
-                e
-            );
-        }
+    if let Some(old) = &legacy {
+        put_key(old, true)?;
     }
+    let migrating = legacy.is_some() || disk.as_ref().is_some_and(|s| !s.api_key.is_empty());
+    let mut settings = disk.or(legacy).unwrap_or_default();
+    if migrating {
+        return save_public_settings(&app, settings);
+    }
+    settings.enabled = stored_key(&settings)?.is_some();
+    Ok(settings)
+}
 
-    // Write settings to disk; only strip api_key if keychain write succeeded.
-    let mut disk_settings = settings.clone();
-    if !keychain_ok {
-        disk_settings.api_key = settings.api_key.clone();
+#[tauri::command]
+pub fn save_ai_settings(
+    app: tauri::AppHandle,
+    settings: AiSettings,
+    clear_key: Option<bool>,
+) -> AppResult<AiSettings> {
+    if let Some(old) = disk_settings(&app)? {
+        put_key(&old, true)?;
+    }
+    if clear_key == Some(true) {
+        match credential(&settings)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => (),
+            Err(e) => return Err(format!("无法删除系统凭据：{e}")),
+        }
     } else {
-        disk_settings.api_key = String::new();
+        put_key(&settings, false)?;
     }
-    let raw = serde_json::to_string_pretty(&disk_settings).map_err(|e| e.to_string())?;
-    fs::write(&path, raw).map_err(|e| e.to_string())
+    save_public_settings(&app, settings)
+}
+
+pub(crate) fn request_settings(app: &tauri::AppHandle) -> AppResult<AiSettings> {
+    let mut settings = disk_settings(app)?.ok_or("请先配置 AI 接口。")?;
+    settings.api_key = stored_key(&settings)?.ok_or("请先在设置中保存 API Key。")?;
+    Ok(settings)
+}
+
+fn resolve_request_key(app: &tauri::AppHandle, settings: &mut AiSettings) -> AppResult<()> {
+    if settings.provider == "custom" && settings.base_url.trim().is_empty() {
+        return Err("自定义服务必须填写接口地址。".into());
+    }
+    if settings.api_key.trim().is_empty() {
+        let saved = request_settings(app)?;
+        if keychain_username(settings) != keychain_username(&saved) {
+            return Err("服务或地址已变更，请先配置该地址的密钥。".into());
+        }
+        settings.api_key = saved.api_key;
+    }
+    Ok(())
+}
+
+fn client() -> AppResult<&'static reqwest::Client> {
+    static HTTP: OnceLock<AppResult<reqwest::Client>> = OnceLock::new();
+    HTTP.get_or_init(|| {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| format!("HTTP 客户端初始化失败：{e}"))
+    })
+    .as_ref()
+    .map_err(Clone::clone)
 }
 
 #[tauri::command]
@@ -194,7 +249,12 @@ pub fn ai_default_system_prompt() -> &'static str {
 }
 
 #[tauri::command]
-pub async fn ai_chat(settings: AiSettings, messages: Vec<ChatMessage>) -> AppResult<ChatResult> {
+pub async fn ai_chat(
+    app: tauri::AppHandle,
+    mut settings: AiSettings,
+    messages: Vec<ChatMessage>,
+) -> AppResult<ChatResult> {
+    resolve_request_key(&app, &mut settings)?;
     let provider = if settings.provider.is_empty() {
         "openai".to_string()
     } else {
@@ -216,16 +276,14 @@ pub async fn ai_chat(settings: AiSettings, messages: Vec<ChatMessage>) -> AppRes
     }
 
     let timeout = settings.timeout_seconds.unwrap_or(60).clamp(5, 600) as u64;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(timeout))
-        .build()
-        .map_err(|e| format!("HTTP 客户端初始化失败：{}", e))?;
+    let client = client()?;
 
     let started = Instant::now();
     let content = match provider.as_str() {
         "anthropic" | "claude" => {
             call_anthropic(
-                &client,
+                client,
+                timeout,
                 &base_url,
                 &api_key,
                 &model,
@@ -237,7 +295,8 @@ pub async fn ai_chat(settings: AiSettings, messages: Vec<ChatMessage>) -> AppRes
         }
         _ => {
             call_openai_compatible(
-                &client,
+                client,
+                timeout,
                 &base_url,
                 &api_key,
                 &model,
@@ -258,7 +317,7 @@ pub async fn ai_chat(settings: AiSettings, messages: Vec<ChatMessage>) -> AppRes
 }
 
 #[tauri::command]
-pub async fn ai_test(settings: AiSettings) -> AppResult<ChatResult> {
+pub async fn ai_test(app: tauri::AppHandle, settings: AiSettings) -> AppResult<ChatResult> {
     let messages = vec![
         ChatMessage {
             role: "system".into(),
@@ -275,7 +334,7 @@ pub async fn ai_test(settings: AiSettings) -> AppResult<ChatResult> {
             name: None,
         },
     ];
-    ai_chat(settings, messages).await
+    ai_chat(app, settings, messages).await
 }
 
 fn default_base_url(provider: &str) -> &'static str {
@@ -298,6 +357,7 @@ fn default_model(provider: &str) -> &'static str {
 
 async fn call_openai_compatible(
     client: &reqwest::Client,
+    timeout: u64,
     base_url: &str,
     api_key: &str,
     model: &str,
@@ -325,6 +385,7 @@ async fn call_openai_compatible(
     };
     let resp = client
         .post(&url)
+        .timeout(Duration::from_secs(timeout))
         .bearer_auth(api_key)
         .header("Content-Type", "application/json")
         .json(&body)
@@ -363,6 +424,7 @@ async fn call_openai_compatible(
 
 async fn call_anthropic(
     client: &reqwest::Client,
+    timeout: u64,
     base_url: &str,
     api_key: &str,
     model: &str,
@@ -406,6 +468,7 @@ async fn call_anthropic(
     let url = format!("{}/v1/messages", base_url.trim_end_matches('/'));
     let resp = client
         .post(&url)
+        .timeout(Duration::from_secs(timeout))
         .header("x-api-key", api_key)
         .header("anthropic-version", "2023-06-01")
         .header("content-type", "application/json")
@@ -482,11 +545,13 @@ pub struct ResponseFormat {
 /// Chat with tools support. Accepts messages + tool definitions + optional tool_choice.
 #[tauri::command]
 pub async fn ai_agent_chat(
-    settings: AiSettings,
+    app: tauri::AppHandle,
+    mut settings: AiSettings,
     messages: Vec<ChatMessage>,
     tools: Vec<ToolDefinition>,
     tool_choice: Option<String>,
 ) -> AppResult<AgentChatResult> {
+    resolve_request_key(&app, &mut settings)?;
     let conv_messages: Vec<serde_json::Value> = messages
         .iter()
         .map(|m| {
@@ -552,24 +617,37 @@ pub(crate) async fn call_llm_with_tools(
     }
 
     let timeout = settings.timeout_seconds.unwrap_or(120).clamp(5, 600) as u64;
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(timeout))
-        .build()
-        .map_err(|e| format!("HTTP 客户端初始化失败：{}", e))?;
+    let client = client()?;
 
     let started = Instant::now();
     let result = match provider.as_str() {
         "anthropic" | "claude" => {
             call_anthropic_with_tools(
-                &client, &base_url, &api_key, &model, messages, tools, tool_choice,
-                settings.temperature, settings.max_tokens,
+                client,
+                timeout,
+                &base_url,
+                &api_key,
+                &model,
+                messages,
+                tools,
+                tool_choice,
+                settings.temperature,
+                settings.max_tokens,
             )
             .await?
         }
         _ => {
             call_openai_with_tools(
-                &client, &base_url, &api_key, &model, messages, tools, tool_choice,
-                settings.temperature, settings.max_tokens,
+                client,
+                timeout,
+                &base_url,
+                &api_key,
+                &model,
+                messages,
+                tools,
+                tool_choice,
+                settings.temperature,
+                settings.max_tokens,
             )
             .await?
         }
@@ -588,6 +666,7 @@ pub(crate) async fn call_llm_with_tools(
 /// OpenAI-compatible chat with tools support.
 async fn call_openai_with_tools(
     client: &reqwest::Client,
+    timeout: u64,
     base_url: &str,
     api_key: &str,
     model: &str,
@@ -648,6 +727,7 @@ async fn call_openai_with_tools(
     let url = format!("{}/chat/completions", base_url);
     let resp = client
         .post(&url)
+        .timeout(Duration::from_secs(timeout))
         .bearer_auth(api_key)
         .header("Content-Type", "application/json")
         .json(&body)
@@ -689,9 +769,7 @@ async fn call_openai_with_tools(
     let mut tool_calls = Vec::new();
     if let Some(tc_array) = message["tool_calls"].as_array() {
         for tc in tc_array {
-            let args_str = tc["function"]["arguments"]
-                .as_str()
-                .unwrap_or("{}");
+            let args_str = tc["function"]["arguments"].as_str().unwrap_or("{}");
             let arguments: serde_json::Value =
                 serde_json::from_str(args_str).unwrap_or(serde_json::Value::Null);
             tool_calls.push(ToolCall {
@@ -715,6 +793,7 @@ async fn call_openai_with_tools(
 /// Anthropic messages API with tools support.
 async fn call_anthropic_with_tools(
     client: &reqwest::Client,
+    timeout: u64,
     base_url: &str,
     api_key: &str,
     model: &str,
@@ -762,13 +841,12 @@ async fn call_anthropic_with_tools(
                         }
                     }
                     for tc in tc_array {
-                        let args: serde_json::Value = if let Some(s) =
-                            tc["function"]["arguments"].as_str()
-                        {
-                            serde_json::from_str(s).unwrap_or(serde_json::Value::Null)
-                        } else {
-                            tc["function"]["arguments"].clone()
-                        };
+                        let args: serde_json::Value =
+                            if let Some(s) = tc["function"]["arguments"].as_str() {
+                                serde_json::from_str(s).unwrap_or(serde_json::Value::Null)
+                            } else {
+                                tc["function"]["arguments"].clone()
+                            };
                         content_blocks.push(serde_json::json!({
                             "type": "tool_use",
                             "id": tc["id"].as_str().unwrap_or(""),
@@ -840,6 +918,7 @@ async fn call_anthropic_with_tools(
     let url = format!("{}/v1/messages", base_url.trim_end_matches('/'));
     let resp = client
         .post(&url)
+        .timeout(Duration::from_secs(timeout))
         .header("x-api-key", api_key)
         .header("anthropic-version", "2023-06-01")
         .header("content-type", "application/json")
@@ -913,3 +992,27 @@ async fn call_anthropic_with_tools(
 
 // TODO: Streaming support — add ai_chat_stream command using SSE events.
 // For now, all requests use stream: false and return complete responses.
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn credentials_never_serialize_and_are_scoped_to_the_service() {
+        let mut settings = AiSettings {
+            provider: "deepseek".into(),
+            api_key: "synthetic-key".into(),
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        assert!(!json.contains("synthetic-key") && !json.contains("apiKey"));
+        let default = keychain_username(&settings);
+        settings.base_url = "https://api.deepseek.com/v1/".into();
+        assert_eq!(default, keychain_username(&settings));
+        settings.base_url = "https://other.example.invalid/v1".into();
+        assert_ne!(default, keychain_username(&settings));
+        let legacy: AiSettings = serde_json::from_str(r#"{"apiKey":"synthetic-key"}"#).unwrap();
+        assert_eq!(legacy.api_key, "synthetic-key");
+        assert!(std::ptr::eq(client().unwrap(), client().unwrap()));
+    }
+}

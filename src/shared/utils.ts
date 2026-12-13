@@ -1,4 +1,4 @@
-import { closedTaskStatuses, today } from './constants'
+import { closedTaskStatuses, todayIso } from './constants'
 
 export const friendlyError = (error: unknown): string => {
   if (error instanceof Error) return error.message
@@ -31,6 +31,7 @@ export const isClosedStatus = (status: unknown): boolean => closedTaskStatuses.h
 
 export const formatDateLabel = (date: string): string => {
   if (!date) return '未设日期'
+  const today = todayIso()
   if (date === today) return '今天'
 
   const current = new Date(`${today}T00:00:00`)
@@ -43,4 +44,10 @@ export const formatDateLabel = (date: string): string => {
   if (diff < 0) return `逾期 ${Math.abs(diff)} 天`
   if (diff <= 7) return `${diff} 天后`
   return date
+}
+
+export async function confirmAction(message: string) {
+  if (!('__TAURI_INTERNALS__' in window)) return window.confirm(message)
+  const { ask } = await import('@tauri-apps/plugin-dialog')
+  return ask(message, { title: '法律人业务管理', kind: 'warning', okLabel: '确认', cancelLabel: '取消' })
 }

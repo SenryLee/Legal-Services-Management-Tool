@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Eye, FolderOpen, RefreshCw, Trash2, Upload, X } from 'lucide-react'
 import type { AttachmentEntry, RecordSummary } from '../domain'
 import { addAttachments, deleteAttachment, ensureAttachmentsDir, isTauri, listAttachments, openInFinder, pickFilesToAttach } from '../storage'
-import { formatBytes, friendlyError } from '../shared/utils'
+import { confirmAction, formatBytes, friendlyError } from '../shared/utils'
 
 export default function AttachmentDrawer({
   workspacePath,
@@ -64,7 +64,7 @@ export default function AttachmentDrawer({
   }
 
   const handleDelete = async (name: string) => {
-    if (!confirm(`确认从附件目录中删除「${name}」？此操作不可撤销。`)) return
+    if (!await confirmAction(`确认从附件目录中删除「${name}」？此操作不可撤销。`)) return
     try {
       await deleteAttachment(workspacePath, recordPath, name)
       setStatus(`已删除 ${name}`)
@@ -91,8 +91,8 @@ export default function AttachmentDrawer({
           <button type="button" onClick={handleAdd}>
             <Upload size={14} /> 添加附件
           </button>
-          <button type="button" onClick={() => dirPath && handleReveal(dirPath)}>
-            <FolderOpen size={14} /> 在 Finder 中打开
+          <button type="button" disabled={!isTauri() || !dirPath} onClick={() => dirPath && handleReveal(dirPath)}>
+            <FolderOpen size={14} /> 打开附件目录
           </button>
           <button type="button" onClick={refresh}>
             <RefreshCw size={14} /> 刷新
@@ -107,7 +107,7 @@ export default function AttachmentDrawer({
           {loading ? (
             <p className="muted">加载中…</p>
           ) : items.length === 0 ? (
-            <p className="muted">暂无附件。点上方"添加附件"，或在 Finder 中直接拖文件到该目录。</p>
+            <p className="muted">{isTauri() ? '暂无附件。可添加附件或把文件拖入附件目录。' : '请在桌面应用中管理附件。'}</p>
           ) : (
             items.map((item) => (
               <article key={item.absolutePath}>
@@ -121,7 +121,7 @@ export default function AttachmentDrawer({
                   <button
                     type="button"
                     className="icon-btn"
-                    title="在 Finder 中显示"
+                    title="显示文件位置"
                     onClick={() => handleReveal(item.absolutePath)}
                   >
                     <Eye size={14} />

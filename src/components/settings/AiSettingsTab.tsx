@@ -3,7 +3,7 @@ import { AlertTriangle, CheckCircle2, Eye, Loader2, Save } from 'lucide-react'
 import type { AiProvider, AISettings, ModuleKey, WorkspaceSnapshot } from '../../domain'
 import { MODULE_ORDER, PROVIDER_PRESETS } from '../../domain'
 import { aiTestConnection, DEFAULT_AI_SYSTEM_PROMPT, isAiReady, saveAiSettings } from '../../storage'
-import { friendlyError } from '../../shared/utils'
+import { confirmAction, friendlyError } from '../../shared/utils'
 import PromptPreview from './PromptPreview'
 
 function isPresetBase(provider: AiProvider, value: string): boolean {
@@ -48,8 +48,11 @@ export default function AiSettingsTab({
   }
 
   const handleProvider = (provider: AiProvider) => {
+    if (provider === draft.provider) return
     const next: AISettings = {
       ...draft,
+      apiKey: '',
+      enabled: false,
       provider,
       baseUrl: !draft.baseUrl || isPresetBase(draft.provider, draft.baseUrl) ? '' : draft.baseUrl,
       model: !draft.model || isPresetModel(draft.provider, draft.model) ? '' : draft.model,
@@ -57,11 +60,12 @@ export default function AiSettingsTab({
     setDraft(next)
   }
 
-  const handleSave = async () => {
+  const handleSave = async (clearKey = false) => {
     try {
-      await saveAiSettings(draft)
-      onChange(draft)
-      setStatus('AI 配置已保存到 ~/Library/Application Support/com.local.legalbiz/ai.json')
+      const saved = await saveAiSettings(draft, clearKey)
+      setDraft(saved)
+      onChange(saved)
+      setStatus(clearKey ? '已删除当前服务的系统凭据。' : 'AI 配置已保存。')
     } catch (error) {
       setStatus(`保存失败：${friendlyError(error)}`)
     }
@@ -123,7 +127,7 @@ export default function AiSettingsTab({
             type="password"
             value={draft.apiKey}
             onChange={(event) => update({ apiKey: event.target.value })}
-            placeholder={
+            placeholder={draft.enabled ? '已安全保存，留空沿用，输入新密钥替换' :
               draft.provider === 'anthropic' ? 'sk-ant-...' : draft.provider === 'deepseek' ? 'sk-...' : 'sk-...'
             }
             spellCheck={false}
@@ -134,7 +138,7 @@ export default function AiSettingsTab({
           <span>Base URL</span>
           <input
             value={draft.baseUrl}
-            onChange={(event) => update({ baseUrl: event.target.value })}
+            onChange={(event) => update({ baseUrl: event.target.value, enabled: false })}
             placeholder={preset.baseUrl}
             spellCheck={false}
           />
@@ -249,11 +253,16 @@ export default function AiSettingsTab({
         </details>
 
         <div className="button-row end">
-          <button type="button" onClick={handleTest} disabled={testing || !draft.apiKey}>
+          <button type="button" onClick={handleTest} disabled={testing || !isAiReady(draft)}>
             {testing ? <Loader2 size={14} className="spinning" /> : <CheckCircle2 size={14} />}{' '}
             测试连接
           </button>
-          <button type="button" className="primary" onClick={handleSave}>
+          {draft.enabled && (
+            <button type="button" onClick={async () => {
+              if (await confirmAction('确定删除当前服务的 API Key 吗？')) void handleSave(true)
+            }}>删除密钥</button>
+          )}
+          <button type="button" className="primary" onClick={() => void handleSave()}>
             <Save size={14} /> 保存
           </button>
         </div>
@@ -269,12 +278,11 @@ export default function AiSettingsTab({
       <aside className="panel">
         <div className="section-title">
           <h2>说明</h2>
-          <span>v1 默认调用本地 Rust 端发起 HTTPS 请求</span>
+          <span>由桌面应用向所选服务发起请求</span>
         </div>
         <ul className="info-list">
           <li>
-            <strong>本地存储</strong>：API Key 写入
-            <code>~/Library/Application Support/com.local.legalbiz/ai.json</code>，不会同步到工作区。
+            API Key 保存在 macOS 钥匙串或 Windows 凭据管理器中。切换服务或接口地址时，需为新地址单独配置密钥。
           </li>
           <li>
             <strong>Claude</strong>：自动添加 <code>anthropic-version: 2023-06-01</code> 头。

@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::ai::{self, AgentChatResult, ChatMessage, ToolCall, ToolDefinition, ToolResult};
+use crate::ai::{self, ChatMessage, ToolCall, ToolDefinition, ToolResult};
 use crate::tools::case_tools;
 use crate::tools::fs_tools;
 
@@ -171,10 +171,7 @@ fn execute_tool(tool_call: &ToolCall, workspace_root: &str) -> Result<ToolResult
 fn is_dangerous_tool(name: &str) -> bool {
     matches!(
         name,
-        "move_file"
-            | "agent_move_file"
-            | "update_record_field"
-            | "agent_update_record_field"
+        "move_file" | "agent_move_file" | "update_record_field" | "agent_update_record_field"
     )
 }
 
@@ -232,9 +229,15 @@ pub async fn ai_agent_run(
     require_confirmation: Option<bool>,
     app_handle: tauri::AppHandle,
 ) -> Result<AgentRunResult, String> {
-    let settings = ai::load_ai_settings(app_handle.clone());
+    let settings = ai::request_settings(&app_handle)?;
     let max_steps = max_steps.unwrap_or(20).min(20);
-    let require_confirmation = require_confirmation.unwrap_or(true);
+    let root = crate::normalize_workspace_path_public(&workspace_root)?;
+    if !crate::workspace::is_initialized_workspace(&root) {
+        return Err("请先打开工作区。".into());
+    }
+    let policy = crate::workspace::read_or_create_config(&root)?.ai_policy;
+    let require_confirmation =
+        policy.require_confirmation_before_write || require_confirmation.unwrap_or(true);
 
     // Build initial conversation messages
     let mut conv_messages: Vec<serde_json::Value> = Vec::new();
@@ -296,7 +299,7 @@ pub async fn ai_agent_confirm(
     confirmed: bool,
     app_handle: tauri::AppHandle,
 ) -> Result<AgentRunResult, String> {
-    let settings = ai::load_ai_settings(app_handle.clone());
+    let settings = ai::request_settings(&app_handle)?;
     let mut conv_messages = agent_state.messages;
 
     if confirmed {
@@ -304,8 +307,7 @@ pub async fn ai_agent_confirm(
         for tc in &agent_state.pending_actions {
             let result = execute_tool(tc, &agent_state.workspace_root)?;
             // Build assistant message with the tool call
-            conv_messages
-                .push(build_assistant_tool_message(&[tc.clone()], None));
+            conv_messages.push(build_assistant_tool_message(&[tc.clone()], None));
             // Build tool result message
             conv_messages.push(build_tool_result_message(&result));
         }
@@ -442,10 +444,14 @@ async fn run_agent_loop(
         }
 
         // Check for dangerous tools requiring confirmation
-        let has_dangerous = result
-            .tool_calls
-            .iter()
-            .any(|tc| is_dangerous_tool(&tc.name) && require_confirmation);
+        let policy = crate::workspace::read_or_create_config(Path::new(&workspace_root))?.ai_policy;
+        let has_dangerous = result.tool_calls.iter().any(|tc| {
+            if is_dangerous_tool(&tc.name) {
+                require_confirmation || policy.require_confirmation_before_write
+            } else {
+                policy.require_confirmation_before_read
+            }
+        });
 
         if has_dangerous {
             return Ok(AgentRunResult {
@@ -537,14 +543,17 @@ const ARCHIVE_SYSTEM_PROMPT: &str = r#"你是法律案件文件整理助手。�
 pub async fn ai_archive_scan(
     workspace_root: String,
     case_root: String,
-    _module_type: String,
+    module_type: String,
     app_handle: tauri::AppHandle,
 ) -> Result<ArchiveScanResult, String> {
-    let settings = ai::load_ai_settings(app_handle.clone());
+    if !matches!(module_type.as_str(), "litigation" | "non_litigation") {
+        return Err("仅支持整理案件或非诉事项。".into());
+    }
+    let settings = ai::request_settings(&app_handle)?;
     let root = Path::new(&workspace_root);
 
     // Resolve case root
-    let case_path = root.join(&case_root);
+    let case_path = crate::workspace::safe_join_relative(root, &case_root)?;
     if !case_path.exists() {
         return Err(format!("案件目录不存在: {}", case_root));
     }
@@ -560,8 +569,7 @@ pub async fn ai_archive_scan(
 
     // 2. Scan all files in case directory (excluding system files)
     let scan_result = fs_tools::scan_folder_impl(root, &case_root)?;
-    let files: Vec<serde_json::Value> =
-        serde_json::from_str(&scan_result).unwrap_or_default();
+    let files: Vec<serde_json::Value> = serde_json::from_str(&scan_result).unwrap_or_default();
     let total_files = files.len();
 
     if total_files == 0 {
@@ -582,16 +590,15 @@ pub async fn ai_archive_scan(
         let name = file["name"].as_str().unwrap_or("");
         let size = file["size"].as_u64().unwrap_or(0);
 
-        let content = fs_tools::read_document_impl(root, path).unwrap_or_else(|e| {
-            format!("[无法读取: {}]", e)
-        });
+        let content = fs_tools::read_document_impl(root, path)
+            .unwrap_or_else(|e| format!("[无法读取: {}]", e));
 
         file_infos.push(serde_json::json!({
             "path": path,
             "name": name,
             "size": size,
-            "content_preview": if content.len() > 3000 {
-                format!("{}...", &content[..3000])
+            "content_preview": if content.chars().count() > 3000 {
+                format!("{}...",content.chars().take(3000).collect::<String>())
             } else {
                 content
             },
@@ -630,31 +637,34 @@ pub async fn ai_archive_scan(
     ];
 
     // 5. Call LLM (single turn, no tools needed — LLM produces JSON directly)
-    let result = crate::ai::ai_agent_chat(settings, messages, vec![], Some("none".to_string()))
-        .await
-        .map_err(|e| format!("AI 调用失败: {}", e))?;
+    let result = crate::ai::ai_agent_chat(
+        app_handle,
+        settings,
+        messages,
+        vec![],
+        Some("none".to_string()),
+    )
+    .await
+    .map_err(|e| format!("AI 调用失败: {}", e))?;
 
     let response_text = result.content.unwrap_or_default();
 
     // 6. Parse JSON from response
-    let plan: Vec<ArchiveAction> =
-        parse_archive_plan(&response_text).unwrap_or_else(|err| {
-            vec![ArchiveAction {
-                kind: "skip".into(),
-                source: String::new(),
-                target_dir: String::new(),
-                suggested_name: String::new(),
-                reasoning: format!("AI 响应解析失败: {}", err),
-            }]
-        });
+    let plan: Vec<ArchiveAction> = parse_archive_plan(&response_text).unwrap_or_else(|err| {
+        vec![ArchiveAction {
+            kind: "skip".into(),
+            source: String::new(),
+            target_dir: String::new(),
+            suggested_name: String::new(),
+            reasoning: format!("AI 响应解析失败: {}", err),
+        }]
+    });
 
     let classified_count = plan.iter().filter(|a| a.kind != "skip").count();
     let unclassified_count = plan.len() - classified_count;
 
     // Extract summary from response
-    let summary = if let Ok(parsed) =
-        serde_json::from_str::<serde_json::Value>(&response_text)
-    {
+    let summary = if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&response_text) {
         parsed["summary"]
             .as_str()
             .unwrap_or("AI 分析完成。")
@@ -687,10 +697,7 @@ fn parse_archive_plan(text: &str) -> Result<Vec<ArchiveAction>, String> {
                         kind: a["kind"].as_str().unwrap_or("move").to_string(),
                         source: a["source"].as_str().unwrap_or("").to_string(),
                         target_dir: a["target_dir"].as_str().unwrap_or("").to_string(),
-                        suggested_name: a["suggested_name"]
-                            .as_str()
-                            .unwrap_or("")
-                            .to_string(),
+                        suggested_name: a["suggested_name"].as_str().unwrap_or("").to_string(),
                         reasoning: a["reasoning"].as_str().unwrap_or("").to_string(),
                     })
                 })
@@ -699,10 +706,7 @@ fn parse_archive_plan(text: &str) -> Result<Vec<ArchiveAction>, String> {
     }
 
     // Try extracting JSON from markdown code block
-    if let Some(fenced) = trimmed
-        .find("```json")
-        .or_else(|| trimmed.find("```"))
-    {
+    if let Some(fenced) = trimmed.find("```json").or_else(|| trimmed.find("```")) {
         let after_fence = &trimmed[fenced..];
         if let Some(start) = after_fence.find('\n') {
             let content = &after_fence[start + 1..];
@@ -716,10 +720,7 @@ fn parse_archive_plan(text: &str) -> Result<Vec<ArchiveAction>, String> {
                                 Ok(ArchiveAction {
                                     kind: a["kind"].as_str().unwrap_or("move").to_string(),
                                     source: a["source"].as_str().unwrap_or("").to_string(),
-                                    target_dir: a["target_dir"]
-                                        .as_str()
-                                        .unwrap_or("")
-                                        .to_string(),
+                                    target_dir: a["target_dir"].as_str().unwrap_or("").to_string(),
                                     suggested_name: a["suggested_name"]
                                         .as_str()
                                         .unwrap_or("")
@@ -791,7 +792,10 @@ fn parse_archive_plan(text: &str) -> Result<Vec<ArchiveAction>, String> {
         }
     }
 
-    Err(format!("无法从响应中解析归档计划：{}", truncate_str(text, 500)))
+    Err(format!(
+        "无法从响应中解析归档计划：{}",
+        truncate_str(text, 500)
+    ))
 }
 
 /// Execute the archive plan: move files according to the classification plan.
@@ -802,7 +806,7 @@ pub fn ai_archive_execute(
     actions: Vec<ArchiveAction>,
 ) -> Result<ArchiveExecuteResult, String> {
     let root = Path::new(&workspace_root);
-    let case_path = root.join(&case_root);
+    let case_path = crate::workspace::safe_join_relative(root, &case_root)?;
     if !case_path.exists() {
         return Err(format!("案件目录不存在: {}", case_root));
     }
@@ -871,10 +875,7 @@ pub fn ai_archive_execute(
 
                 match fs_tools::move_file_impl(root, &source_rel, &dest_rel) {
                     Ok(_msg) => {
-                        log_lines.push(format!(
-                            "- 重命名 {}：{}",
-                            action.source, action.reasoning
-                        ));
+                        log_lines.push(format!("- 重命名 {}：{}", action.source, action.reasoning));
                         executed += 1;
                     }
                     Err(err) => {
@@ -915,21 +916,22 @@ pub fn ai_archive_execute(
 
 /// Append a section to the execution log markdown.
 fn append_execution_log(root: &Path, relative_log_path: &str, content: &str) -> Result<(), String> {
-    use crate::tools::safety::path_containment_check;
-
-    let log_path = root.join(relative_log_path);
-    let _ = path_containment_check(&log_path, root)?;
+    let log_path = crate::workspace::safe_join_relative(root, relative_log_path)?;
 
     if let Some(parent) = log_path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("创建日志目录失败: {}", e))?;
     }
 
-    let mut current = fs::read_to_string(&log_path).unwrap_or_default();
+    let mut current = if log_path.exists() {
+        fs::read_to_string(&log_path).map_err(crate::stringify)?
+    } else {
+        String::new()
+    };
     if !current.ends_with('\n') {
         current.push('\n');
     }
     current.push_str(&format!("\n{}\n", content));
-    fs::write(&log_path, current).map_err(|e| format!("写入日志失败: {}", e))
+    crate::workspace::atomic_write(&log_path, current)
 }
 
 fn truncate_str(text: &str, max: usize) -> String {

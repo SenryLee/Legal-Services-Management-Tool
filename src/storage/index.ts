@@ -8,6 +8,7 @@ export {
   safeParse,
   loadAppState,
   rememberWorkspace,
+  clearLastWorkspace,
   forgetWorkspace,
   getRecentWorkspacesSync,
   getLastWorkspaceSync,
@@ -31,6 +32,8 @@ export {
   createRecord,
   updateRecord,
   deleteRecord,
+  restoreRecord,
+  getRecordDetail,
   // DEPRECATED: not currently used; superseded by analyzeClientConflicts
   runConflictCheck,
   // DEPRECATED: not currently used; superseded by analyzeClientConflicts

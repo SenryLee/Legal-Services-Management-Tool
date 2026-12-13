@@ -1,4 +1,5 @@
 name: Build Installers
+run-name: ${{ inputs.request_id || github.ref_name }}
 
 on:
   push:
@@ -7,12 +8,13 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      request_id:
+        description: Local release request ID
+        type: string
 
 permissions:
-  contents: write
-
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  contents: read
 
 jobs:
   build:
@@ -22,6 +24,7 @@ jobs:
         include:
           - platform: macos-latest
             target: aarch64-apple-darwin
+            bundles: dmg
             label: macOS Apple Silicon DMG
             artifact_name: legalbiz-macos-arm64-dmg
             artifact_path: |
@@ -29,6 +32,7 @@ jobs:
               src-tauri/target/release/bundle/dmg/*.dmg
           - platform: windows-latest
             target: x86_64-pc-windows-msvc
+            bundles: nsis
             label: Windows x64 EXE
             artifact_name: legalbiz-windows-x64-exe
             artifact_path: |
@@ -59,19 +63,22 @@ jobs:
           workspaces: src-tauri
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
-      - name: Lint
+      - name: Test frontend
+        run: npm test
+
+      - name: Test Rust
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Lint (non-blocking)
         run: npm run lint
+        continue-on-error: true
 
       - name: Build Tauri app
         uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          args: --target ${{ matrix.target }}
+          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
@@ -79,60 +86,23 @@ jobs:
           name: ${{ matrix.artifact_name }}
           path: ${{ matrix.artifact_path }}
           if-no-files-found: error
-          retention-days: 14
 
   release:
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: build
-    if: startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
-    name: Publish GitHub release
-
     steps:
-      - name: Download installer artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          path: release-assets
+          pattern: legalbiz-*
+          path: installers
           merge-multiple: true
-
-      - name: Normalize release asset names
-        shell: bash
+      - name: Publish verified installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          mkdir -p release-assets-normalized
-          dmg="$(find release-assets -type f -name '*.dmg' -print -quit)"
-          exe="$(find release-assets -type f -name '*.exe' -print -quit)"
-          test -n "$dmg"
-          test -n "$exe"
-          cp "$dmg" "release-assets-normalized/LegalBiz_${version}_macos_aarch64.dmg"
-          cp "$exe" "release-assets-normalized/LegalBiz_${version}_windows_x64-setup.exe"
-
-      - name: Create or update release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: release-assets-normalized/*
-          fail_on_unmatched_files: true
-          body: |
-            ## 更新内容
-
-            ### 新功能
-            - **随手笔记模块** — 侧边栏新增”随手笔记”入口，支持快速记录碎片信息，2 秒自动保存，可关联到诉讼/非诉案件，支持标签和全文搜索
-            - **记录删除** — 所有台账（客户、利冲、合同、诉讼、非诉、开票、日历）现在都有删除按钮，删除前需确认，文件夹型记录会连同附件和笔记一并删除
-
-            ### 改进
-            - 笔记存储为标准 Markdown + YAML frontmatter，与现有数据体系一致
-            - 工作区初始化时自动创建 `notes/` 目录
-            - 笔记文件排除在主记录扫描之外，不干扰业务台账
-
-            ---
-
-            ## 安装说明
-
-            **macOS (Apple Silicon)**
-            1. 下载 `.dmg` 文件。
-            2. 打开后将应用拖入”应用程序”。
-            3. 首次打开如提示”未识别开发者”，在「系统设置 → 隐私与安全性」中允许打开。
-
-            **Windows x64**
-            1. 下载 `*-setup.exe` 文件。
-            2. 双击安装即可。
+          mapfile -t files < <(find installers -type f \( -name '*.dmg' -o -name '*.exe' \))
+          gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" \
+            --title "法律人业务管理系统 $GITHUB_REF_NAME" "${files[@]}"

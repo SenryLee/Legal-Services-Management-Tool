@@ -1,6 +1,11 @@
+import { useId, useRef, useState } from 'react'
+import { ArrowUpRight } from 'lucide-react'
 import type { FieldDefinition, ModuleKey } from '../domain'
 import {
   relationOptionsForField,
+  relationIdKey,
+  relationPatchForField,
+  type RelationOption,
   relationTargetForField,
   type RelationIndex,
   type RelationTarget,
@@ -26,7 +31,6 @@ export default function DynamicForm({
   onChange,
   moduleKey,
   relationIndex,
-  onFieldCommit,
   onOpenReference,
   fieldErrors,
 }: {
@@ -35,56 +39,94 @@ export default function DynamicForm({
   onChange: (next: Record<string, unknown>) => void
   moduleKey?: ModuleKey
   relationIndex?: RelationIndex
-  onFieldCommit?: (fieldKey: string, value: unknown) => void
   onOpenReference?: (target: RelationTarget) => void
   fieldErrors?: Record<string, string>
 }) {
+  const lastAutofill = useRef<Record<string, unknown>>({})
   const setValue = (key: string, next: unknown) => {
     onChange({ ...value, [key]: next })
-  }
-
-  const commitValue = (key: string) => {
-    onFieldCommit?.(key, value[key])
   }
 
   return (
     <div className="dynamic-form">
       {fields.map((field) => {
-        const relationOptions =
-          moduleKey && relationIndex ? relationOptionsForField(moduleKey, field, relationIndex) : []
-        const datalistId =
-          relationOptions.length > 0 ? `relation-${moduleKey ?? 'module'}-${field.key}` : undefined
-        const relationTarget =
-          moduleKey && relationIndex
-            ? relationTargetForField(moduleKey, field, value[field.key], relationIndex)
-            : null
+        const isLinked = moduleKey === 'calendar_event' && Boolean(value.source_record_id)
+        const idKey = relationIdKey(field)
+        const isRelation = idKey && moduleKey && relationIndex
+        const relationTarget = isRelation
+          ? relationTargetForField(moduleKey, field, value[field.key], relationIndex, value)
+          : null
+        const selectReference = (text: string, option?: RelationOption) => {
+          if (!moduleKey || !relationIndex) return
+          const next = { ...value, [field.key]: text }
+          delete next[idKey]
+          if (moduleKey === 'invoice' && field.key === 'contract_title') {
+            for (const [key, filled] of Object.entries(lastAutofill.current)) {
+              if (next[key] === filled) delete next[key]
+            }
+            lastAutofill.current = {}
+            if (option) {
+              next[idKey] = option.id
+              lastAutofill.current = relationPatchForField(moduleKey, field.key, text, next, relationIndex)
+              Object.assign(next, lastAutofill.current)
+            }
+          } else if (option) next[idKey] = option.id
+          onChange(next)
+        }
 
         return (
           <label
             key={field.key}
-            className={field.type === 'long_text' || field.type === 'multi_select' ? 'field full' : 'field'}
+            className={(field.type === 'long_text' && !['our_parties', 'opposing_parties', 'third_parties', 'related_parties', 'opponents'].includes(field.key)) || field.type === 'multi_select' || ['name', 'title'].includes(field.key) ? 'field full' : 'field'}
           >
             <span>
               {field.label}
               {field.required ? <b>*</b> : null}
             </span>
-            {field.type === 'long_text' ? (
+            {isLinked && field.key === 'related_matter' ? (
+              relationTarget && onOpenReference
+                ? <button type="button" onClick={() => onOpenReference(relationTarget)}>{relationTarget.label} <ArrowUpRight size={13} /></button>
+                : <input readOnly value={String(value[field.key] ?? '')} />
+            ) : isRelation ? (
+              <ReferenceInput
+                text={String(value[field.key] ?? '')}
+                label={field.label}
+                hasId={Boolean(value[idKey])}
+                options={relationOptionsForField(moduleKey, field, relationIndex)}
+                target={relationTarget}
+                placeholder={textPlaceholderFor(field)}
+                onSelect={selectReference}
+                onOpen={onOpenReference}
+              />
+            ) : field.type === 'long_text' ? (
               <textarea
                 value={String(value[field.key] ?? '')}
                 onChange={(event) => setValue(field.key, event.target.value)}
               />
             ) : field.type === 'single_select' && field.options?.length ? (
-              <select
-                value={String(value[field.key] ?? '')}
-                onChange={(event) => setValue(field.key, event.target.value)}
-              >
-                <option value="">（未选择）</option>
-                {field.options.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
+              (() => {
+                const current = String(value[field.key] ?? '')
+                // 历史数据的值可能不在当前选项列表中（例如旧版本或手工编辑的
+                // Markdown）。若直接渲染，下拉框会显示为空，用户一保存就会
+                // 静默丢失原值——因此把当前值补充为一个可见选项。
+                const legacyValue = current && !field.options!.includes(current) ? current : null
+                return (
+                  <select
+                    value={current}
+                    onChange={(event) => setValue(field.key, event.target.value)}
+                  >
+                    <option value="">（未选择）</option>
+                    {legacyValue ? (
+                      <option value={legacyValue}>{legacyValue}（历史值）</option>
+                    ) : null}
+                    {field.options!.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                )
+              })()
             ) : field.type === 'multi_select' && field.options?.length ? (
               <select
                 multiple
@@ -124,49 +166,127 @@ export default function DynamicForm({
                 onChange={(event) => setValue(field.key, event.target.checked)}
               />
             ) : (
-              <>
-                <input
-                  type={
-                    field.type === 'date'
-                      ? 'date'
-                      : field.type === 'money' || field.type === 'number'
-                        ? 'number'
-                        : 'text'
-                  }
-                  value={String(value[field.key] ?? '')}
-                  onChange={(event) => setValue(field.key, event.target.value)}
-                  onBlur={() => commitValue(field.key)}
-                  placeholder={textPlaceholderFor(field)}
-                  list={datalistId}
-                />
-                {datalistId ? (
-                  <datalist id={datalistId}>
-                    {relationOptions.map((option) => (
-                      <option key={`${option.module}-${option.id}`} value={option.value}>
-                        {option.subtitle}
-                      </option>
-                    ))}
-                  </datalist>
-                ) : null}
-                {relationTarget ? (
-                  <button
-                    type="button"
-                    className="reference-chip"
-                    onClick={() => onOpenReference?.(relationTarget)}
-                  >
-                    查看已关联：{relationTarget.label}
-                  </button>
-                ) : null}
-              </>
+              <input
+                type={field.type === 'date' ? 'date' : ['money', 'number'].includes(field.type) ? 'number' : 'text'}
+                value={String(value[field.key] ?? '')}
+                onChange={(event) => setValue(field.key, event.target.value)}
+                readOnly={isLinked && field.key === 'date'}
+                placeholder={textPlaceholderFor(field)}
+              />
             )}
             {fieldErrors?.[field.key] ? (
-              <span className="field-error" style={{ color: '#dc2626', fontSize: 12, marginTop: 2, display: 'block' }}>
+              <span className="field-error" role="alert">
                 {fieldErrors[field.key]}
               </span>
             ) : null}
           </label>
         )
       })}
+    </div>
+  )
+}
+
+function ReferenceInput({
+  text, label, hasId, options, target, placeholder, onSelect, onOpen,
+}: {
+  text: string
+  label: string
+  hasId: boolean
+  options: RelationOption[]
+  target: RelationTarget | null
+  placeholder?: string
+  onSelect: (text: string, option?: RelationOption) => void
+  onOpen?: (target: RelationTarget) => void
+}) {
+  const listId = useId()
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(-1)
+  const query = text.trim().toLowerCase()
+  const matches: RelationOption[] = []
+  if (open) {
+    for (const item of options) {
+      if (!query || `${item.title} ${item.id} ${item.subtitle}`.toLowerCase().includes(query)) matches.push(item)
+      if (matches.length === 20) break
+    }
+  }
+  const visible = open && matches.length > 0
+  const choose = (item: RelationOption) => {
+    onSelect(item.title, item)
+    setOpen(false)
+    setActive(-1)
+  }
+  const ambiguous = !hasId && !target && query && options.some((o) => o.title.toLowerCase() === query)
+
+  return (
+    <div className="reference-input">
+      <input
+        role="combobox"
+        aria-label={label}
+        aria-expanded={visible}
+        aria-controls={visible ? listId : undefined}
+        aria-activedescendant={visible && active >= 0 ? `${listId}-${active}` : undefined}
+        value={text}
+        autoComplete="off"
+        onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
+        onChange={(event) => {
+          onSelect(event.target.value)
+          setActive(-1)
+          setOpen(true)
+        }}
+        onBlur={() => {
+          if (open && !hasId && target) {
+            const item = options.find((o) => o.id === target.id)
+            if (item) choose(item)
+          }
+          setOpen(false)
+          setActive(-1)
+        }}
+        onKeyDown={(event) => {
+          if (!visible || event.nativeEvent.isComposing) return
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            setOpen(false)
+          }
+          if (event.key === 'Enter' && matches[active]) {
+            event.preventDefault()
+            choose(matches[active])
+          }
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault()
+            const next = Math.max(0, Math.min(matches.length - 1, active + (event.key === 'ArrowDown' ? 1 : -1)))
+            setActive(next)
+            document.getElementById(`${listId}-${next}`)?.scrollIntoView({ block: 'nearest' })
+          }
+        }}
+        placeholder={placeholder}
+      />
+      {visible && (
+        <div className="reference-choices" role="listbox" id={listId} aria-label={label}>
+          {matches.map((item, i) => (
+            <button
+              type="button"
+              key={item.id}
+              id={`${listId}-${i}`}
+              tabIndex={-1}
+              role="option"
+              aria-selected={active === i}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => choose(item)}
+            >
+              <strong>{item.title}</strong>
+              <small>{item.id}{item.subtitle && ` · ${item.subtitle}`}</small>
+            </button>
+          ))}
+        </div>
+      )}
+      {target && onOpen && (
+        <button type="button" className="reference-chip" onClick={() => onOpen(target)}>
+          {target.id}{target.label !== text && ` · ${target.label}`} <ArrowUpRight size={13} />
+        </button>
+      )}
+      {ambiguous && <small className="field-error">有同名记录，请按编号选择。</small>}
+      {hasId && !target && <small className="field-error">原关联已失效，请重新选择。</small>}
     </div>
   )
 }

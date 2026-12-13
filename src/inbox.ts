@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
-import { isTauri, readFileAsText, aiChat, isAiReady, createRecord, buildExtractionMessages, openWorkspace } from './storage'
+import { confirmAiRequest } from './storage/ai'
+import { isTauri, readFileAsText, aiChat, isAiReady, createRecord, buildExtractionMessages, openWorkspace, loadDemo } from './storage'
 import {
   MODULE_ORDER,
   type AISettings,
@@ -20,7 +21,7 @@ import {
 // localStorage keys (browser demo fallback)
 // ---------------------------------------------------------------------------
 
-const inboxKey = 'legalbiz-inbox-entries'
+const inboxKey = (workspacePath: string) => `legalbiz-inbox-entries:${workspacePath}`
 
 const safeParse = <T>(raw: string | null, fallback: T): T => {
   if (!raw) return fallback
@@ -31,14 +32,15 @@ const safeParse = <T>(raw: string | null, fallback: T): T => {
   }
 }
 
-const loadInboxEntries = (): InboxEntry[] =>
-  safeParse<InboxEntry[]>(localStorage.getItem(inboxKey), [])
+const loadInboxEntries = (workspacePath: string): InboxEntry[] =>
+  safeParse<InboxEntry[]>(localStorage.getItem(inboxKey(workspacePath)), [])
 
-const saveInboxEntries = (entries: InboxEntry[]) => {
-  localStorage.setItem(inboxKey, JSON.stringify(entries))
+const saveInboxEntries = (workspacePath: string, entries: InboxEntry[]) => {
+  localStorage.setItem(inboxKey(workspacePath), JSON.stringify(entries))
 }
 
 const inboxEntryKey = (entry: InboxEntry): string => {
+  if (entry.userDecision === 'skipped') return 'skipped:' + entry.id
   const hash = entry.sourceFile.contentHash?.trim()
   if (hash) return `hash:${hash}`
   return `file:${entry.sourceFile.originalName}:${entry.sourceFile.sizeBytes}`
@@ -107,10 +109,10 @@ export const importFiles = async (
   }
 
   // Browser demo mode
-  const entries = loadInboxEntries()
+  const entries = loadInboxEntries(workspacePath)
   const newEntries = files.map((file) => buildLocalEntry(file))
   const updated = mergeInboxEntries(newEntries, entries)
-  saveInboxEntries(updated)
+  saveInboxEntries(workspacePath, updated)
   return newEntries
 }
 
@@ -169,53 +171,15 @@ export const runPipeline = async (
   config: WorkspaceConfig,
   settings: AISettings,
 ): Promise<InboxEntry> => {
-  // Read file text content — 根据文件类型选择读取方式
-  let text: string
-  try {
-    const name = entry.sourceFile.originalName.toLowerCase()
-    const isPdfOrDocx = name.endsWith('.pdf') || name.endsWith('.docx')
-    const isPlainText = name.endsWith('.txt') || name.endsWith('.md') || name.endsWith('.csv') || name.endsWith('.json') || name.endsWith('.log')
-
-    if (isTauri()) {
-      if (isPdfOrDocx) {
-        // PDF/DOCX: 读取 base64 字节，创建 File 对象，用前端的 readFileAsText 处理
-        const base64 = await invoke<string>('inbox_read_file_base64', {
-          storedPath: entry.sourceFile.storedPath,
-        })
-        const binaryStr = atob(base64)
-        const bytes = new Uint8Array(binaryStr.length)
-        for (let i = 0; i < binaryStr.length; i++) {
-          bytes[i] = binaryStr.charCodeAt(i)
-        }
-        const file = new File([bytes], entry.sourceFile.originalName, {
-          type: entry.sourceFile.mimeType,
-        })
-        text = await readFileAsText(file)
-      } else if (isPlainText) {
-        // 纯文本: 直接读取
-        text = await invoke<string>('inbox_read_file_text', {
-          storedPath: entry.sourceFile.storedPath,
-        })
-      } else {
-        // 其他格式: 尝试 base64 后作为文本处理
-        const base64 = await invoke<string>('inbox_read_file_base64', {
-          storedPath: entry.sourceFile.storedPath,
-        })
-        const binaryStr = atob(base64)
-        const bytes = new Uint8Array(binaryStr.length)
-        for (let i = 0; i < binaryStr.length; i++) {
-          bytes[i] = binaryStr.charCodeAt(i)
-        }
-        const file = new File([bytes], entry.sourceFile.originalName, {
-          type: entry.sourceFile.mimeType,
-        })
-        text = await readFileAsText(file)
-      }
-    } else {
-      text = `[浏览器演示模式] 文件: ${entry.sourceFile.originalName}, 大小: ${entry.sourceFile.sizeBytes} 字节`
-    }
-  } catch (err) {
-    text = `[文件读取失败: ${String(err)}] 文件: ${entry.sourceFile.originalName}`
+  if (!isTauri()) throw new Error('请在桌面应用中分析原件。')
+  const source = entry.sourceFile
+  const bytes = await invoke<ArrayBuffer>('inbox_read_file_bytes', { workspacePath, inboxId: entry.id })
+  const file = new File([bytes], source.originalName, { type: source.mimeType })
+  const text = await readFileAsText(file)
+  if (!text.trim()) throw new Error('未提取到有效正文，请检查材料后重试。')
+  if (isAiReady(settings)) {
+    await confirmAiRequest(settings,
+      `将发送「${source.originalName}」的文件名、正文前 ${Math.min(text.length, 16000)} 个字符、字段定义和指令，用于分类和字段抽取。已有业务记录仅在本机匹配。`)
   }
 
   // Stage 1: Classify
@@ -232,31 +196,12 @@ export const runPipeline = async (
   const match = matchRecords(fieldValues, allRecords, classify.targetModule)
 
   // Stage 4: Generate suggestion
-  const suggest = await generateSuggestion(classify, extract, match, settings)
+  const suggest = buildLocalSuggestion(classify, extract, match)
 
   const pipeline: InboxPipeline = { classify, extract, match, suggest }
   const updated: InboxEntry = { ...entry, pipeline }
 
-  // Persist
-  if (isTauri()) {
-    try {
-      await invoke('inbox_update_pipeline', {
-        workspacePath,
-        inboxId: entry.id,
-        pipeline,
-      })
-    } catch {
-      // Ignore — pipeline result is returned directly
-    }
-  } else {
-    const entries = loadInboxEntries()
-    const idx = entries.findIndex((e) => e.id === entry.id)
-    if (idx >= 0) {
-      entries[idx] = updated
-      saveInboxEntries(entries)
-    }
-  }
-
+  await invoke('inbox_update_pipeline', { workspacePath, inboxId: entry.id, pipeline })
   return updated
 }
 
@@ -315,7 +260,7 @@ ${text.slice(0, 10000)}
     const result = await aiChat(settings, [
       { role: 'system', content: '你是法律文书分类助手，只输出 JSON。' },
       { role: 'user', content: prompt },
-    ])
+    ], true)
     const json = tryExtractJsonObject(result.content)
     if (json) {
       const targetModule = isModuleKey(json.targetModule) ? json.targetModule : localGuess.targetModule
@@ -422,27 +367,19 @@ const extractFields = async (
   ].join('\n')
   const { system, user } = buildExtractionMessages(text.slice(0, 16000), targetModule, config, settings, customPrompt)
 
-  try {
-    const result = await aiChat(settings, [
-      { role: 'system', content: system },
-      { role: 'user', content: user },
-    ])
-    const json = tryExtractJsonObject(result.content)
-    if (!json) {
-      unresolved.push(...definition.fields.filter((field) => field.required).map((field) => field.key))
-    } else {
-      for (const fieldDef of definition.fields) {
-        const rawValue = json[fieldDef.key]
-        const normalized = coerceExtractedValue(rawValue, fieldDef)
-        if (normalized) {
-          fields[fieldDef.key] = normalized
-        } else if (fieldDef.required) {
-          unresolved.push(fieldDef.key)
-        }
-      }
+  const result = await aiChat(settings, [
+    { role: 'system', content: system },
+    { role: 'user', content: user },
+  ], true)
+  const json = tryExtractJsonObject(result.content)
+  if (!json) throw new Error('AI 返回内容无法解析，请重试或手工录入。')
+  for (const fieldDef of definition.fields) {
+    const normalized = coerceExtractedValue(json[fieldDef.key], fieldDef)
+    if (normalized) {
+      fields[fieldDef.key] = normalized
+    } else if (fieldDef.required) {
+      unresolved.push(fieldDef.key)
     }
-  } catch {
-    unresolved.push(...definition.fields.filter((field) => field.required).map((field) => field.key))
   }
 
   return { fields, unresolved }
@@ -686,102 +623,12 @@ const fuzzyMatchOption = (text: string, options: string[]): string | null => {
 // Stage 4: Generate suggestion
 // ---------------------------------------------------------------------------
 
-const generateSuggestion = async (
-  classify: ClassifyResult,
-  extract: { fields: Record<string, ExtractFieldResult>; unresolved: string[] },
-  match: MatchResult,
-  settings: AISettings,
-): Promise<InboxSuggestion> => {
-  if (!isAiReady(settings)) {
-    return buildFallbackSuggestion(classify, extract, match)
-  }
-
-  const fieldsSummary = Object.entries(extract.fields)
-    .map(([k, v]) => `  ${k}: ${v.value} (置信度: ${v.confidence})`)
-    .join('\n')
-
-  const matchSummary =
-    match.matchType === 'existing'
-      ? `已匹配到现有记录：${match.existingRecord?.title}（${match.existingRecord?.id}，匹配度: ${match.existingRecord?.matchScore}）`
-      : '未匹配到现有记录。'
-
-  const conflictSummary = match.conflictWarning
-    ? `利冲警告：${match.conflictWarning.recommendation}`
-    : ''
-
-  const prompt = `你是法律业务助手。根据以下分析结果，建议下一步操作。
-
-文档分类：${classify.documentType}（模块: ${classify.targetModule}，置信度: ${classify.confidence}）
-
-已抽取字段：
-${fieldsSummary || '（无）'}
-
-未抽取字段：${extract.unresolved.join(', ') || '（无）'}
-
-记录匹配：${matchSummary}
-${conflictSummary}
-
-请输出 JSON：
-{
-  "action": "create_new | attach_to_existing | create_note",
-  "targetModule": "模块key",
-  "existingRecordId": "如果有匹配则填，否则省略",
-  "suggestedFields": { "key": "value" },
-  "suggestedBody": "建议的正文内容",
-  "conflictWarning": "如果有冲突警告则填，否则省略",
-  "confidence": 0.0~1.0,
-  "reasoning": "建议理由"
-}`
-
-  try {
-    const result = await aiChat(settings, [
-      { role: 'system', content: '你是法律业务助手，只输出 JSON。' },
-      { role: 'user', content: prompt },
-    ])
-    const json = tryExtractJsonObject(result.content)
-    if (json) {
-      const fallbackFields = extractFieldsToRecord(extract)
-      const rawSuggestedFields =
-        json.suggestedFields && typeof json.suggestedFields === 'object' && !Array.isArray(json.suggestedFields)
-          ? Object.fromEntries(
-              Object.entries(json.suggestedFields as Record<string, unknown>)
-                .map(([key, value]) => [key, String(value ?? '').trim()])
-                .filter(([, value]) => value),
-            )
-          : fallbackFields
-      const matchedRecord = match.existingRecord
-      const action = matchedRecord
-        ? 'attach_to_existing'
-        : normalizeSuggestionAction(json.action)
-      return {
-        action,
-        targetModule: matchedRecord?.module ?? classify.targetModule,
-        existingRecordId: matchedRecord?.id,
-        suggestedFields: Object.keys(rawSuggestedFields).length > 0 ? rawSuggestedFields : fallbackFields,
-        suggestedBody: String(json.suggestedBody ?? ''),
-        conflictWarning: json.conflictWarning ? String(json.conflictWarning) : undefined,
-        confidence: Number(json.confidence ?? 0.5),
-        reasoning: String(json.reasoning ?? ''),
-      }
-    }
-  } catch {
-    // Fall through
-  }
-
-  return buildFallbackSuggestion(classify, extract, match)
-}
-
 const extractFieldsToRecord = (
   extract: { fields: Record<string, ExtractFieldResult>; unresolved: string[] },
 ): Record<string, string> =>
   Object.fromEntries(Object.entries(extract.fields).map(([key, result]) => [key, result.value]))
 
-const normalizeSuggestionAction = (value: unknown): InboxSuggestion['action'] => {
-  if (value === 'attach_to_existing' || value === 'create_note') return value
-  return 'create_new'
-}
-
-const buildFallbackSuggestion = (
+const buildLocalSuggestion = (
   classify: ClassifyResult,
   extract: { fields: Record<string, ExtractFieldResult>; unresolved: string[] },
   match: MatchResult,
@@ -814,7 +661,7 @@ export const confirmCreate = async (
   workspacePath: string,
   inboxId: string,
   moduleKey: string,
-  fields: Record<string, string>,
+  fields: Record<string, unknown>,
   body: string,
 ): Promise<WorkspaceSnapshot> => {
   if (isTauri()) {
@@ -827,8 +674,9 @@ export const confirmCreate = async (
     })
   }
 
-  markEntryStatusLocal(inboxId, 'confirmed')
-  return createRecord(workspacePath, moduleKey as ModuleKey, fields, body)
+  const snapshot = await createRecord(loadDemo(workspacePath), moduleKey as ModuleKey, fields, body)
+  markEntryStatusLocal(workspacePath, inboxId, 'confirmed')
+  return snapshot
 }
 
 export const confirmAttach = async (
@@ -847,7 +695,7 @@ export const confirmAttach = async (
   }
 
   // Browser demo: reload workspace (attachment is conceptual in demo mode)
-  markEntryStatusLocal(inboxId, 'confirmed')
+  markEntryStatusLocal(workspacePath, inboxId, 'confirmed')
   return openWorkspace(workspacePath)
 }
 
@@ -859,18 +707,35 @@ export const skipEntry = async (
     await invoke('inbox_skip', { workspacePath, inboxId })
     return
   }
-  markEntryStatusLocal(inboxId, 'skipped')
+  markEntryStatusLocal(workspacePath, inboxId, 'skipped')
+}
+
+export const restoreSkipped = async (workspacePath: string, entry: InboxEntry): Promise<InboxEntry> => {
+  if (entry.userDecision !== 'skipped') throw new Error('只能恢复已跳过的材料。')
+  if (isTauri()) {
+    return invoke<InboxEntry>('inbox_update_status', {
+      workspacePath, inboxId: entry.id, status: 'pending', month: entry.createdAt.slice(0, 7),
+    })
+  }
+  const entries = loadInboxEntries(workspacePath)
+  const index = entries.findIndex((item) => item.id === entry.id && item.userDecision === 'skipped')
+  if (index < 0) throw new Error('材料状态已变化，请刷新收件箱。')
+  const restored: InboxEntry = { ...entries[index], userDecision: 'pending' }
+  entries[index] = restored
+  saveInboxEntries(workspacePath, entries)
+  return restored
 }
 
 const markEntryStatusLocal = (
+  workspacePath: string,
   inboxId: string,
   status: 'confirmed' | 'skipped',
 ): void => {
-  const entries = loadInboxEntries()
+  const entries = loadInboxEntries(workspacePath)
   const idx = entries.findIndex((e) => e.id === inboxId)
   if (idx >= 0) {
     entries[idx] = { ...entries[idx], userDecision: status }
-    saveInboxEntries(entries)
+    saveInboxEntries(workspacePath, entries)
   }
 }
 
@@ -884,11 +749,11 @@ export const listPending = async (workspacePath: string): Promise<InboxEntry[]> 
       return mergeInboxEntries(await invoke<InboxEntry[]>('inbox_list_pending', { workspacePath }))
     } catch (err) {
       console.error('listPending failed:', err)
-      throw new Error(`读取待处理收件箱失败：${String(err)}`)
+      throw new Error(`读取待处理收件箱失败：${String(err)}`, { cause: err })
     }
   }
 
-  return mergeInboxEntries(loadInboxEntries().filter((e) => e.userDecision === 'pending'))
+  return mergeInboxEntries(loadInboxEntries(workspacePath).filter((e) => e.userDecision === 'pending' || e.userDecision === 'skipped'))
 }
 
 export const listProcessed = async (
@@ -900,11 +765,11 @@ export const listProcessed = async (
       return mergeInboxEntries(await invoke<InboxEntry[]>('inbox_list_processed', { workspacePath, month }))
     } catch (err) {
       console.error('listProcessed failed:', err)
-      throw new Error(`读取已处理收件箱失败：${String(err)}`)
+      throw new Error(`读取已处理收件箱失败：${String(err)}`, { cause: err })
     }
   }
 
-  return mergeInboxEntries(loadInboxEntries().filter((e) => {
+  return mergeInboxEntries(loadInboxEntries(workspacePath).filter((e) => {
     if (e.userDecision === 'pending') return false
     if (month && !e.createdAt.startsWith(month)) return false
     return true
@@ -920,7 +785,7 @@ export const clearAll = async (workspacePath: string): Promise<void> => {
     await invoke('inbox_clear_all', { workspacePath })
     return
   }
-  saveInboxEntries([])
+  saveInboxEntries(workspacePath, loadInboxEntries(workspacePath).filter((entry) => entry.userDecision !== 'pending'))
 }
 
 // ---------------------------------------------------------------------------

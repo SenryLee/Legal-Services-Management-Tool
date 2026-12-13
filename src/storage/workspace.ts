@@ -6,13 +6,46 @@ import {
   type WorkspaceConfig,
   type WorkspaceSnapshot,
 } from '../domain'
+import { eventRules, sourceField } from '../shared/calendar'
+import { localIsoDate } from '../shared/date'
 import { isTauri, rememberWorkspace, safeParse } from './app-state'
 
-const demoKey = 'legalbiz-demo-workspace'
+const demoKey = (path: string) => 'legalbiz-demo-workspace:' + path
 
 // ---------------------------------------------------------------------------
 // Browser demo snapshot — 浏览器模式下的演示数据
 // ---------------------------------------------------------------------------
+
+export function demoId(snapshot: WorkspaceSnapshot, prefix: string, year: string) {
+  const key = 'legalbiz-seq:' + snapshot.workspacePath + ':' + prefix + '-' + year
+  let max = Number(localStorage.getItem(key) || 0)
+  for (const r of snapshot.records) {
+    if (r.id.startsWith(prefix + '-' + year + '-')) max = Math.max(max, Number(r.id.split('-').pop()) || 0)
+  }
+  localStorage.setItem(key, String(max + 1))
+  return prefix + '-' + year + '-' + String(max + 1).padStart(4, '0')
+}
+
+export const appendLinkedCalendarEvents = (
+  snapshot: WorkspaceSnapshot, module: ModuleKey, sourceId: string, title: string, fields: Record<string, unknown>,
+) => {
+  for (const [field, kind, label] of eventRules(module)) {
+    const date = String(fields[field] ?? '')
+    const index = snapshot.records.findIndex(r => r.fields.source_record_id === sourceId && sourceField(r, module) === field)
+    const old = snapshot.records[index]
+    if (old) snapshot.records.splice(index, 1)
+    if (!date) continue
+    const id = old?.id ?? demoId(snapshot, 'CAL', date.slice(0, 4))
+    const eventTitle = field === 'next_task_due' && fields.next_task ? String(fields.next_task) : title + ' · ' + label
+    const status = old?.status ?? '待处理'
+    snapshot.records.unshift({
+      id, module: 'calendar_event', title: eventTitle, status, date, body: old?.body ?? '由事项自动生成。',
+      path: 'demo://calendar_event/' + id + '.md',
+      fields: { ...old?.fields, id, module: 'calendar_event', title: eventTitle, event_type: kind,
+        related_matter: title, source_record_id: sourceId, source_field: field, status, date },
+    })
+  }
+}
 
 const browserDemoSnapshot = (path: string): WorkspaceSnapshot => {
   type Seed = { module: ModuleKey; fields: Record<string, unknown>; body: string }
@@ -25,20 +58,30 @@ const browserDemoSnapshot = (path: string): WorkspaceSnapshot => {
     { module: 'service_contract', fields: { title: '常年法律顾问合同', client_name: '上海岚山科技有限公司', contract_no: 'LS-LEGAL-2026-001', service_scope: '常年法律顾问、合同审查、日常咨询', sign_date: '2026-04-01', amount: 120000, paid_amount: 60000, invoice_status: '部分开票', status: '履行中' }, body: '按半年收款，2026 上半年款已收。' },
     { module: 'service_contract', fields: { title: '股权激励项目专项法律服务合同', client_name: '北京华诚医药股份有限公司', contract_no: 'HC-EQUITY-2026-002', service_scope: '股权激励方案设计、协议起草、税务衔接', sign_date: '2026-03-20', amount: 180000, paid_amount: 60000, invoice_status: '部分开票', status: '履行中' }, body: '按里程碑收款，已收首期 60000。' },
     { module: 'service_contract', fields: { title: '知识产权事务委托合同', client_name: '王某（个人）', contract_no: 'WX-IP-2026-003', service_scope: '商标维权、版权登记', sign_date: '2026-04-05', amount: 30000, paid_amount: 30000, invoice_status: '已开票', status: '履行中' }, body: '一次性收款，发票已开。' },
-    { module: 'litigation', fields: { title: '岚山科技 v. 北辰贸易 服务合同纠纷', client_name: '上海岚山科技有限公司', opposing_parties: '北辰贸易有限公司', case_number: '(2026)沪0105民初1234号', court: '上海市长宁区人民法院', cause_of_action: '服务合同纠纷', procedure: '一审', opened_at: '2026-03-15', limitation_deadline: '2026-05-20', status: '待开庭' }, body: '需要在开庭前完成证据目录、代理意见初稿。' },
-    { module: 'litigation', fields: { title: '华诚医药 v. 赵某 劳动争议二审', client_name: '北京华诚医药股份有限公司', opposing_parties: '赵某', case_number: '(2026)京01民终567号', court: '北京市第一中级人民法院', cause_of_action: '劳动争议', procedure: '二审', opened_at: '2026-03-02', limitation_deadline: '2026-05-12', status: '待开庭' }, body: '重点准备竞业限制条款合理性的论证。' },
-    { module: 'litigation', fields: { title: '王某 v. 北辰贸易 民间借贷纠纷', client_name: '王某（个人）', opposing_parties: '北辰贸易有限公司', case_number: '(2026)沪0104民初890号', court: '上海市徐汇区人民法院', cause_of_action: '民间借贷纠纷', procedure: '一审', opened_at: '2026-04-10', limitation_deadline: '2026-06-01', status: '进行中' }, body: '对方已提出调解意向。' },
+    { module: 'litigation', fields: { title: '岚山科技 v. 北辰贸易 服务合同纠纷', client_name: '上海岚山科技有限公司', opposing_parties: '北辰贸易有限公司', case_number: '(2026)沪0105民初1234号', court: '上海市长宁区人民法院', cause_of_action: '服务合同纠纷', procedure: '一审', opened_at: '2026-03-15', limitation_deadline: '2026-05-20', status: '已排期开庭' }, body: '需要在开庭前完成证据目录、代理意见初稿。' },
+    { module: 'litigation', fields: { title: '华诚医药 v. 赵某 劳动争议二审', client_name: '北京华诚医药股份有限公司', opposing_parties: '赵某', case_number: '(2026)京01民终567号', court: '北京市第一中级人民法院', cause_of_action: '劳动争议', procedure: '二审', opened_at: '2026-03-02', limitation_deadline: '2026-05-12', status: '已排期开庭' }, body: '重点准备竞业限制条款合理性的论证。' },
+    { module: 'litigation', fields: { title: '王某 v. 北辰贸易 民间借贷纠纷', client_name: '王某（个人）', opposing_parties: '北辰贸易有限公司', case_number: '(2026)沪0104民初890号', court: '上海市徐汇区人民法院', cause_of_action: '民间借贷纠纷', procedure: '一审', opened_at: '2026-04-10', limitation_deadline: '2026-06-01', status: '和解/调解中' }, body: '对方已提出调解意向。' },
     { module: 'non_litigation', fields: { title: '股权激励协议审查', client_name: '上海岚山科技有限公司', business_type: '合同审查', subject: '股权激励协议、授予通知书、离职回购条款', received_at: '2026-04-16', delivery_deadline: '2026-04-29', review_round: 1, status: '办理中' }, body: '重点关注回购价格、竞业限制和个人所得税安排。' },
-    { module: 'non_litigation', fields: { title: '数据合规整改方案', client_name: '北京华诚医药股份有限公司', business_type: '专项服务', subject: '出境数据合规、患者数据本地化整改', received_at: '2026-04-08', delivery_deadline: '2026-05-15', review_round: 2, status: '待反馈' }, body: '已交付第一轮整改建议，等待客户内部讨论反馈。' },
-    { module: 'non_litigation', fields: { title: '婚前财产协议起草', client_name: '王某（个人）', business_type: '法律咨询', subject: '婚前财产范围、债务隔离、过户安排', received_at: '2026-04-20', delivery_deadline: '2026-04-30', review_round: 1, status: '办理中' }, body: '需要在 4 月 30 日前提交协议初稿。' },
+    { module: 'non_litigation', fields: { title: '数据合规整改方案', client_name: '北京华诚医药股份有限公司', business_type: '专项服务', subject: '出境数据合规、患者数据本地化整改', received_at: '2026-04-08', delivery_deadline: '2026-05-15', review_round: 2, status: '待客户反馈' }, body: '已交付第一轮整改建议，等待客户内部讨论反馈。' },
+    { module: 'non_litigation', fields: { title: '婚前财产协议起草', client_name: '王某（个人）', business_type: '法律咨询', subject: '婚前财产范围、债务隔离、过户安排', received_at: '2026-04-20', delivery_deadline: '2026-04-30', review_round: 1, status: '办理中' }, body: '交付前确认双方的财产清单。' },
     { module: 'invoice', fields: { title: '岚山顾问费 - Q2 首款', client_name: '上海岚山科技有限公司', contract_title: '常年法律顾问合同', receivable_amount: 60000, paid_amount: 60000, invoice_status: '已开票', invoice_no: '20260401001', invoice_date: '2026-04-01' }, body: '顾问费已收已开。' },
     { module: 'invoice', fields: { title: '华诚股权激励 - 首期款', client_name: '北京华诚医药股份有限公司', contract_title: '股权激励项目专项法律服务合同', receivable_amount: 60000, paid_amount: 60000, invoice_status: '未开票', invoice_no: '', invoice_date: '' }, body: '客户已付款，等待开票指示。' },
     { module: 'invoice', fields: { title: '王某 IP 委托 - 一次性律师费', client_name: '王某（个人）', contract_title: '知识产权事务委托合同', receivable_amount: 30000, paid_amount: 30000, invoice_status: '已开票', invoice_no: '20260405002', invoice_date: '2026-04-05' }, body: '一次性收款，发票已开。' },
     { module: 'calendar_event', fields: { title: '岚山案开庭', event_type: '开庭', date: '2026-04-30', time: '09:30', related_matter: '岚山科技 v. 北辰贸易 服务合同纠纷', status: '待处理' }, body: '提前一日确认证据目录与出庭安排。' },
     { module: 'calendar_event', fields: { title: '华诚劳动争议二审 庭前会议', event_type: '会议', date: '2026-05-06', time: '14:00', related_matter: '华诚医药 v. 赵某 劳动争议二审', status: '待处理' }, body: '与客户对齐答辩思路。' },
-    { module: 'calendar_event', fields: { title: '婚前财产协议交付截止', event_type: '交付', date: '2026-04-30', time: '18:00', related_matter: '婚前财产协议起草', status: '待处理' }, body: '提交前再做一轮交叉校对。' },
+    { module: 'calendar_event', fields: { title: '婚前财产协议签署沟通', event_type: '会议', date: '2026-05-04', time: '18:00', related_matter: '婚前财产协议起草', status: '待处理' }, body: '提交前再做一轮交叉校对。' },
   ]
 
+  // 仅在首次生成示例时平移日期，保持相对期限，避免所有示例都在过去。
+  const anchor = new Date('2026-04-28T12:00:00')
+  const today = new Date()
+  for (const seed of seeds) {
+    for (const [key, value] of Object.entries(seed.fields)) {
+      if (typeof value !== 'string' || !/^2026-\d\d-\d\d$/.test(value)) continue
+      const delta = Math.round((new Date(value + 'T12:00:00').getTime() - anchor.getTime()) / 86400000)
+      seed.fields[key] = localIsoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() + delta))
+    }
+  }
   const counters: Record<ModuleKey, number> = {
     client: 0, conflict_check: 0, service_contract: 0, litigation: 0, non_litigation: 0, invoice: 0, calendar_event: 0,
   }
@@ -63,12 +106,17 @@ const browserDemoSnapshot = (path: string): WorkspaceSnapshot => {
     }
   })
 
-  return {
+  const snapshot = {
     workspacePath: path,
     config: { ...defaultConfig(), workspaceName: path || '浏览器演示工作区' },
     records,
     diagnostics: [],
   }
+  for (const r of records.filter(item => item.module === 'litigation' || item.module === 'non_litigation')) {
+    appendLinkedCalendarEvents(snapshot, r.module, r.id, r.title, r.fields)
+  }
+  snapshot.records.sort((a,b) => (b.date ?? '').localeCompare(a.date ?? ''))
+  return snapshot
 }
 
 const mergeDefaultConfig = (config: WorkspaceConfig): WorkspaceConfig => {
@@ -112,15 +160,15 @@ const mergeDefaultConfig = (config: WorkspaceConfig): WorkspaceConfig => {
 }
 
 export const loadDemo = (path: string): WorkspaceSnapshot => {
-  const raw = localStorage.getItem(demoKey)
+  const legacy = safeParse<WorkspaceSnapshot | null>(localStorage.getItem('legalbiz-demo-workspace'), null)
+  const raw = localStorage.getItem(demoKey(path)) ?? (legacy?.workspacePath === path ? JSON.stringify(legacy) : null)
   const parsed = safeParse<WorkspaceSnapshot | null>(raw, null)
   if (!parsed) {
     const seeded = browserDemoSnapshot(path)
-    localStorage.setItem(demoKey, JSON.stringify(seeded))
+    saveDemo(seeded)
     return seeded
   }
   parsed.workspacePath = path
-  parsed.config.workspaceName = path || parsed.config.workspaceName
   parsed.config = mergeDefaultConfig(parsed.config)
   parsed.diagnostics = parsed.diagnostics ?? []
   saveDemo(parsed)
@@ -128,7 +176,7 @@ export const loadDemo = (path: string): WorkspaceSnapshot => {
 }
 
 export const saveDemo = (snapshot: WorkspaceSnapshot) => {
-  localStorage.setItem(demoKey, JSON.stringify(snapshot))
+  localStorage.setItem(demoKey(snapshot.workspacePath), JSON.stringify(snapshot))
 }
 
 export const createWorkspace = async (workspacePath: string): Promise<WorkspaceSnapshot> => {
@@ -137,7 +185,8 @@ export const createWorkspace = async (workspacePath: string): Promise<WorkspaceS
     await rememberWorkspace(snapshot.workspacePath || workspacePath)
     return snapshot
   }
-  const snapshot = loadDemo(workspacePath)
+  if (localStorage.getItem(demoKey(workspacePath))) throw new Error('同名工作区已存在，请直接打开。')
+  const snapshot = { workspacePath, config: { ...defaultConfig(), workspaceName: workspacePath }, records: [], diagnostics: [] }
   saveDemo(snapshot)
   await rememberWorkspace(workspacePath)
   return snapshot
@@ -176,7 +225,7 @@ export const checkWorkspaceExists = async (workspacePath: string): Promise<boole
       return false
     }
   }
-  return Boolean(localStorage.getItem(demoKey))
+  return Boolean(localStorage.getItem(demoKey(workspacePath)))
 }
 
 export const saveConfig = async (

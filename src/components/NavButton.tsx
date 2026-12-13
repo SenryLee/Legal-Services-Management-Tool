@@ -12,7 +12,7 @@ export default function NavButton({
   onClick: () => void
 }) {
   return (
-    <button type="button" className={active ? 'nav-item active' : 'nav-item'} onClick={onClick}>
+    <button type="button" aria-current={active ? 'page' : undefined} title={label} className={active ? 'nav-item active' : 'nav-item'} onClick={onClick}>
       <Icon size={18} />
       <span>{label}</span>
     </button>

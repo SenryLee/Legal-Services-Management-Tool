@@ -13,7 +13,7 @@ pub fn demo_seed() -> Vec<(&'static str, Map<String, Value>, String)> {
         (module_key, map, body.to_string())
     }
 
-    vec![
+    let mut sample = vec![
         // ---------- 客户 ----------
         entry(
             "client",
@@ -149,7 +149,7 @@ pub fn demo_seed() -> Vec<(&'static str, Map<String, Value>, String)> {
                 ("procedure", "一审"),
                 ("opened_at", "2026-03-15"),
                 ("limitation_deadline", "2026-05-20"),
-                ("status", "待开庭"),
+                ("status", "已排期开庭"),
             ],
             "需要在开庭前完成证据目录、代理意见初稿。",
         ),
@@ -165,7 +165,7 @@ pub fn demo_seed() -> Vec<(&'static str, Map<String, Value>, String)> {
                 ("procedure", "二审"),
                 ("opened_at", "2026-03-02"),
                 ("limitation_deadline", "2026-05-12"),
-                ("status", "待开庭"),
+                ("status", "已排期开庭"),
             ],
             "重点准备竞业限制条款合理性的论证。",
         ),
@@ -181,7 +181,7 @@ pub fn demo_seed() -> Vec<(&'static str, Map<String, Value>, String)> {
                 ("procedure", "一审"),
                 ("opened_at", "2026-04-10"),
                 ("limitation_deadline", "2026-06-01"),
-                ("status", "进行中"),
+                ("status", "和解/调解中"),
             ],
             "对方已提出调解意向。",
         ),
@@ -210,7 +210,7 @@ pub fn demo_seed() -> Vec<(&'static str, Map<String, Value>, String)> {
                 ("received_at", "2026-04-08"),
                 ("delivery_deadline", "2026-05-15"),
                 ("review_round", "2"),
-                ("status", "待反馈"),
+                ("status", "待客户反馈"),
             ],
             "已交付第一轮整改建议，等待客户内部讨论反馈。",
         ),
@@ -226,7 +226,7 @@ pub fn demo_seed() -> Vec<(&'static str, Map<String, Value>, String)> {
                 ("review_round", "1"),
                 ("status", "办理中"),
             ],
-            "需要在 4 月 30 日前提交协议初稿。",
+            "交付前确认双方的财产清单。",
         ),
         // ---------- 开票 ----------
         entry(
@@ -299,14 +299,27 @@ pub fn demo_seed() -> Vec<(&'static str, Map<String, Value>, String)> {
         entry(
             "calendar_event",
             &[
-                ("title", "婚前财产协议交付截止"),
-                ("event_type", "交付"),
-                ("date", "2026-04-30"),
+                ("title", "婚前财产协议签署沟通"),
+                ("event_type", "会议"),
+                ("date", "2026-05-04"),
                 ("time", "18:00"),
                 ("related_matter", "婚前财产协议起草"),
                 ("status", "待处理"),
             ],
             "提交前再做一轮交叉校对。",
         ),
-    ]
+    ];
+    // 与浏览器示例采用同一基准日，只移动本次新建样本的日期。
+    let anchor = chrono::NaiveDate::from_ymd_opt(2026, 4, 28).unwrap();
+    let offset = chrono::Local::now().date_naive() - anchor;
+    for (_, fields, _) in &mut sample {
+        for value in fields.values_mut() {
+            if let Some(date) = value.as_str().filter(|s| s.len() == 10)
+                .and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
+            {
+                *value = Value::String((date + offset).to_string());
+            }
+        }
+    }
+    sample
 }

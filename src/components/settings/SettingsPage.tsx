@@ -1,11 +1,16 @@
-import { ClipboardList, KeyRound, Settings2, Sparkles } from 'lucide-react'
+import { useRef } from 'react'
+import TrashTab from './TrashTab'
+import { Trash2, ClipboardList, KeyRound, Settings2, Sparkles } from 'lucide-react'
 import type { AISettings, WorkspaceSnapshot } from '../../domain'
+import { useSlidingLens } from '../../liquid-glass/useSlidingLens'
 import AiSettingsTab from './AiSettingsTab'
 import GeneralSettingsTab from './GeneralSettingsTab'
 import FieldSettingsTab from './FieldSettingsTab'
 import AboutTab from './AboutTab'
 
 export default function SettingsPage({
+  snapshot,
+  onSnapshot,
   tab,
   setTab,
   config,
@@ -17,8 +22,10 @@ export default function SettingsPage({
   onClearRecents,
   setStatus,
 }: {
-  tab: 'ai' | 'general' | 'fields' | 'about'
-  setTab: (value: 'ai' | 'general' | 'fields' | 'about') => void
+  snapshot: WorkspaceSnapshot
+  onSnapshot: (next: WorkspaceSnapshot) => void
+  tab: 'ai' | 'general' | 'fields' | 'trash' | 'about'
+  setTab: (value: 'ai' | 'general' | 'fields' | 'trash' | 'about') => void
   config: WorkspaceSnapshot['config']
   workspacePath: string
   aiSettings: AISettings
@@ -28,33 +35,18 @@ export default function SettingsPage({
   onClearRecents: () => void
   setStatus: (status: string) => void
 }) {
+  const tabsRef = useRef<HTMLElement>(null)
+  const tabsLensRef = useSlidingLens(tabsRef, 'button.active', [tab], 'horizontal')
+
   return (
     <div className="settings-page">
-      <nav className="settings-tabs" aria-label="设置分类">
-        <button type="button" className={tab === 'ai' ? 'active' : ''} onClick={() => setTab('ai')}>
-          <KeyRound size={14} /> AI 配置
-        </button>
-        <button
-          type="button"
-          className={tab === 'general' ? 'active' : ''}
-          onClick={() => setTab('general')}
-        >
-          <Settings2 size={14} /> 通用
-        </button>
-        <button
-          type="button"
-          className={tab === 'fields' ? 'active' : ''}
-          onClick={() => setTab('fields')}
-        >
-          <ClipboardList size={14} /> 字段
-        </button>
-        <button
-          type="button"
-          className={tab === 'about' ? 'active' : ''}
-          onClick={() => setTab('about')}
-        >
-          <Sparkles size={14} /> 关于
-        </button>
+      <nav ref={tabsRef} className="settings-tabs lg-lens-track" aria-label="设置分类">
+        <div ref={tabsLensRef} className="lg-sliding-lens lg-lens-tab" aria-hidden="true" />
+        {([
+          ['general','通用',Settings2], ['fields','业务字段',ClipboardList], ['ai','AI 配置',KeyRound],
+          ['trash','回收站',Trash2], ['about','关于',Sparkles],
+        ] as const).map(([key,label,Icon]) => <button type="button" className={tab === key ? 'active' : ''} key={key}
+          onClick={() => setTab(key)}><Icon size={15}/>{label}</button>)}
       </nav>
 
       <div className="settings-body">
@@ -81,6 +73,8 @@ export default function SettingsPage({
             onSaved={onConfigSaved}
             setStatus={setStatus}
           />
+        ) : tab === 'trash' ? (
+          <TrashTab snapshot={snapshot} onSnapshot={onSnapshot} setStatus={setStatus}/>
         ) : (
           <AboutTab />
         )}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { FolderOpen, Save, Trash2 } from 'lucide-react'
 import type { WorkspaceSnapshot } from '../../domain'
-import { getDefaultWorkspaceRoot, openInFinder, saveConfig } from '../../storage'
+import { getDefaultWorkspaceRoot, isTauri, openInFinder, saveConfig } from '../../storage'
 import { getTemplateDir, listTemplates, syncTemplates, type TemplateListItem } from '../../storage/drafting'
 import { friendlyError } from '../../shared/utils'
 
@@ -26,10 +26,6 @@ export default function GeneralSettingsTab({
   const [defaultTemplateId, setDefaultTemplateId] = useState(config.drafting?.defaultFreeTemplateId ?? '')
   const [autoScanTemplates, setAutoScanTemplates] = useState(config.drafting?.autoScanTemplates ?? true)
   const [workspaceName, setWorkspaceName] = useState(config.workspaceName ?? '')
-  const [autoSaveInterval, setAutoSaveInterval] = useState('60')
-  const [dateFormat, setDateFormat] = useState('iso')
-  const [language, setLanguage] = useState('zh-CN')
-
   useEffect(() => {
     getDefaultWorkspaceRoot().then(setDefaultRoot).catch(() => setDefaultRoot(''))
   }, [])
@@ -114,6 +110,7 @@ export default function GeneralSettingsTab({
         <div className="button-row">
           <button
             type="button"
+            disabled={!isTauri() || !workspacePath}
             onClick={async () => {
               if (workspacePath) {
                 await openInFinder(workspacePath)
@@ -122,18 +119,17 @@ export default function GeneralSettingsTab({
               }
             }}
           >
-            <FolderOpen size={14} /> 在 Finder 中打开当前工作区
+            <FolderOpen size={14} /> 打开工作区文件夹
           </button>
         </div>
       </section>
 
       <section className="panel">
         <div className="section-title">
-          <h2>通用偏好</h2>
-          <span>工作区名称与界面偏好</span>
+          <h2>工作区名称</h2>
         </div>
         <label className="field">
-          工作区名称
+          侧栏显示名称
           <input
             value={workspaceName}
             onChange={(event) => setWorkspaceName(event.target.value)}
@@ -141,33 +137,6 @@ export default function GeneralSettingsTab({
             disabled={!workspacePath}
           />
         </label>
-        <label className="field">
-          自动保存间隔
-          <select value={autoSaveInterval} onChange={(event) => setAutoSaveInterval(event.target.value)} disabled={!workspacePath}>
-            <option value="30">30 秒</option>
-            <option value="60">1 分钟</option>
-            <option value="300">5 分钟</option>
-            <option value="600">10 分钟</option>
-            <option value="0">禁用</option>
-          </select>
-        </label>
-        <label className="field">
-          日期格式
-          <select value={dateFormat} onChange={(event) => setDateFormat(event.target.value)} disabled={!workspacePath}>
-            <option value="iso">YYYY-MM-DD（标准）</option>
-            <option value="zh">YYYY年M月D日（中文）</option>
-            <option value="slash">YYYY/MM/DD（斜杠）</option>
-          </select>
-        </label>
-        <label className="field">
-          界面语言
-          <select value={language} onChange={(event) => setLanguage(event.target.value)} disabled={!workspacePath}>
-            <option value="zh-CN">简体中文</option>
-            <option value="zh-TW">繁體中文</option>
-            <option value="en">English</option>
-          </select>
-        </label>
-        <p className="muted">自动保存、日期格式和语言偏好将在下次启动时生效。</p>
         <div className="button-row end">
           <button
             type="button"
@@ -175,7 +144,7 @@ export default function GeneralSettingsTab({
             onClick={persistWorkspaceName}
             disabled={!workspacePath}
           >
-            <Save size={14} /> 保存偏好
+            <Save size={14} /> 保存名称
           </button>
         </div>
       </section>
@@ -249,7 +218,7 @@ export default function GeneralSettingsTab({
               }
               await openInFinder(templateDir)
             }}
-            disabled={!workspacePath}
+            disabled={!workspacePath || !isTauri()}
           >
             <FolderOpen size={14} /> 打开模板目录
           </button>

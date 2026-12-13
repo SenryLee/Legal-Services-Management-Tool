@@ -7,6 +7,7 @@ import { localIsoDate, localIsoDateTime } from '../shared/date'
 // ---------------------------------------------------------------------------
 
 export interface NoteSummary {
+  revision?: string
   id: string
   title: string
   createdAt: string
@@ -54,7 +55,7 @@ export const saveNote = async (
   }
   const existing = readDemoNotes(workspacePath)
   const year = localIsoDate().slice(0, 4)
-  const id = `NOTE-${year}-${String(existing.length + 1).padStart(4, '0')}`
+  const id = 'NOTE-' + year + '-' + crypto.randomUUID().slice(0, 8)
   const now = localIsoDateTime()
   const note: NoteSummary = {
     id,
@@ -80,11 +81,13 @@ export const updateNote = async (
   tags: string[],
   relatedRecordId?: string,
   relatedModule?: string,
+  expectedRevision?: string,
 ): Promise<string> => {
   if (isTauri()) {
     return invoke<string>('note_update', {
       workspacePath,
       notePath,
+      expectedRevision,
       title,
       body,
       tags,
@@ -101,7 +104,7 @@ export const updateNote = async (
       title: title || prev.title,
       updatedAt: localIsoDateTime(),
       tags,
-      relatedRecords: relatedRecordId ? [relatedRecordId] : prev.relatedRecords,
+      relatedRecords: relatedRecordId ? [relatedRecordId] : [],
       bodyPreview: body.slice(0, 200),
     }
     writeDemoNotes(workspacePath, existing)
@@ -113,9 +116,10 @@ export const updateNote = async (
 export const deleteNote = async (
   workspacePath: string,
   notePath: string,
+  expectedRevision?: string,
 ): Promise<void> => {
   if (isTauri()) {
-    return invoke<void>('note_delete', { workspacePath, notePath })
+    return invoke<void>('note_delete', { workspacePath, notePath, expectedRevision })
   }
   const existing = readDemoNotes(workspacePath)
   const idx = existing.findIndex((n) => n.path === notePath)
@@ -138,9 +142,10 @@ export const listNotes = async (
 export const loadNoteBody = async (
   workspacePath: string,
   notePath: string,
+  expectedRevision?: string,
 ): Promise<string> => {
   if (isTauri()) {
-    return invoke<string>('note_read_body', { workspacePath, notePath })
+    return invoke<string>('note_read_body', { workspacePath, notePath, expectedRevision })
   }
   const existing = readDemoNotes(workspacePath)
   const note = existing.find((n) => n.path === notePath)
@@ -153,14 +158,14 @@ export const searchNotes = async (
   query: string,
 ): Promise<NoteSummary[]> => {
   if (isTauri()) {
-    return invoke<NoteSummary[]>('note_search', { workspacePath, query })
+    return invoke<NoteSummary[]>('note_fulltext_search', { workspacePath, query })
   }
   const all = await listNotes(workspacePath)
   const q = query.toLowerCase()
   return all.filter(
     (n) =>
       n.title.toLowerCase().includes(q) ||
-      n.bodyPreview.toLowerCase().includes(q) ||
+      (localStorage.getItem(bodyKey(workspacePath, n.id)) ?? n.bodyPreview).toLowerCase().includes(q) ||
       n.tags.some((t) => t.toLowerCase().includes(q)),
   )
 }

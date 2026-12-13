@@ -81,6 +81,16 @@ export const rememberWorkspace = async (path: string): Promise<void> => {
   })
 }
 
+/// 关闭当前工作区：清掉 lastWorkspace（下次启动不再自动打开），
+/// 但保留在最近列表中，方便再次打开。
+export const clearLastWorkspace = async (): Promise<void> => {
+  const current = await loadAppState()
+  await persistAppState({
+    lastWorkspace: null,
+    recentWorkspaces: current.recentWorkspaces ?? [],
+  })
+}
+
 export const forgetWorkspace = async (path: string): Promise<void> => {
   const current = await loadAppState()
   const recents = (current.recentWorkspaces ?? []).filter((item) => item !== path)

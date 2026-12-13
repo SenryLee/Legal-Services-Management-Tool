@@ -1,424 +1,165 @@
-import { useMemo } from 'react'
-import {
-  CalendarDays,
-  CheckCircle2,
-  FileInput,
-  FileText,
-  FolderOpen,
-  Inbox,
-  Landmark,
-  ListTodo,
-  Plus,
-  ReceiptText,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  Users,
-} from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
+import { ArrowRight, CalendarDays, ChevronLeft, ChevronRight, FilePenLine, Inbox, Plus, ShieldCheck } from 'lucide-react'
+import { useSlidingLens } from '../liquid-glass/useSlidingLens'
 import type { ModuleKey, RecordSummary } from '../domain'
-import { closedInvoiceStatuses, today } from '../shared/constants'
+import { closedInvoiceStatuses, moduleIcons, todayIso } from '../shared/constants'
+import { sourceField } from '../shared/calendar'
+import { localIsoDate } from '../shared/date'
 import { formatDateLabel, isClosedStatus, moneyValue, textValue } from '../shared/utils'
-import Metric from './Metric'
-import CalendarMonthView from './CalendarMonthView'
 
-const MODULE_LABELS: Record<ModuleKey, string> = {
-  client: '客户',
-  conflict_check: '利冲',
-  service_contract: '合同',
-  litigation: '诉讼',
-  non_litigation: '非诉',
-  invoice: '开票',
-  calendar_event: '日历',
+const moduleLabels: Record<ModuleKey, string> = {
+  client: '客户', conflict_check: '利冲', service_contract: '合同', litigation: '诉讼', non_litigation: '非诉', invoice: '开票', calendar_event: '日程',
 }
-
-const moneyLabel = (value: number): string => {
-  if (value >= 10000) return `¥${(value / 10000).toFixed(1)}万`
-  return `¥${value.toLocaleString()}`
-}
-
-export default function Dashboard({
-  records,
-  setActive,
-  onSeedDemo,
-  month,
-  setMonth,
-  workspacePath,
-  syncLabel,
-}: {
-  records: RecordSummary[]
-  setActive: (key: ModuleKey) => void
-  onSeedDemo: () => void
-  month: string
-  setMonth: (month: string) => void
-  workspacePath: string
-  syncLabel: string
-}) {
-  const metrics = useMemo(() => {
-    const clients = records.filter((item) => item.module === 'client')
-    const newClientsThisMonth = clients.filter((item) => {
-      const created = textValue(item.fields.created_at ?? item.date)
-      return created && created.startsWith(month)
-    }).length
-
-    const litigationCases = records.filter(
-      (item) => item.module === 'litigation' && !isClosedStatus(item.fields.status ?? item.status),
-    )
-    const urgentDeadlines = litigationCases.filter((item) => {
-      const deadline = textValue(item.fields.limitation_deadline)
-      if (!deadline) return false
-      const diff = Math.round(
-        (new Date(`${deadline}T00:00:00`).getTime() - new Date(`${today}T00:00:00`).getTime()) / 86_400_000,
-      )
-      return diff <= 7
-    }).length
-
-    const nonLitigationCases = records.filter(
-      (item) => item.module === 'non_litigation' && !isClosedStatus(item.fields.status ?? item.status),
-    )
-    const pendingDelivery = nonLitigationCases.filter((item) => {
-      const deadline = textValue(item.fields.delivery_deadline)
-      return deadline && deadline >= today
-    }).length
-
-    const openInvoices = records.filter(
-      (item) =>
-        item.module === 'invoice' &&
-        !closedInvoiceStatuses.has(textValue(item.fields.invoice_status)),
-    )
-    const receivableTotal = openInvoices.reduce(
-      (sum, item) => sum + moneyValue(item.fields.receivable_amount),
-      0,
-    )
-
-    return {
-      client: clients.length,
-      newClientsThisMonth,
-      litigation: litigationCases.length,
-      urgentDeadlines,
-      nonLitigation: nonLitigationCases.length,
-      pendingDelivery,
-      invoiceOpen: openInvoices.length,
-      receivableTotal,
+const schedules = (records: RecordSummary[]) => {
+  const items: {key: string; title: string; date: string; time: string; type: string; record: RecordSummary}[] = []
+  const linked = new Set<string>()
+  const byId = new Map(records.map(r => [r.id, r]))
+  for (const r of records) {
+    if (r.module !== 'calendar_event') continue
+    const source = byId.get(textValue(r.fields.source_record_id))
+    const field = source ? sourceField(r, source.module) : ''
+    if (source && field) linked.add(source.id + field)
+    if (field === 'received_at') continue // 接收日留在日历里，不把历史接收日期列为逾期任务。
+    const date = textValue(r.fields.date ?? r.date)
+    if (!date || isClosedStatus(r.status) || isClosedStatus(source?.status)) continue
+    items.push({ key: r.path ?? r.id, date, title: r.title, time: textValue(r.fields.time), type: textValue(r.fields.event_type) || '日程', record: r })
+  }
+  for (const r of records) {
+    if (isClosedStatus(r.status)) continue
+    const add = (key: string, type: string, title = r.title) => {
+      const date = textValue(r.fields[key])
+      if (linked.has(r.id + key) || (!date && key !== 'next_task_due')) return
+      items.push({ key: (r.path ?? r.id) + key, date, type, title, time: '', record: r })
     }
-  }, [records, month])
+    if (r.module === 'litigation') {
+      add('hearing_date', '开庭')
+      add('limitation_deadline', '期限')
+      if (r.fields.next_task || r.fields.next_task_due) add('next_task_due', '任务', textValue(r.fields.next_task) || r.title)
+    }
+    if (r.module === 'non_litigation') add('delivery_deadline', '交付')
+  }
+  return items.sort((a,b) => (a.date || '9999').localeCompare(b.date || '9999') || a.time.localeCompare(b.time))
+}
 
-  const recentRecords = useMemo(
-    () =>
-      [...records]
-        .sort((left, right) =>
-          (right.date ?? '').localeCompare(left.date ?? ''),
-        )
-        .slice(0, 6),
-    [records],
-  )
-
-  const calendarItems = useMemo(
-    () =>
-      records
-        .filter((item) => item.module === 'calendar_event')
-        .map((item) => ({
-          id: item.id,
-          title: item.title,
-          date: textValue(item.fields.date ?? item.date),
-          time: textValue(item.fields.time),
-          type: textValue(item.fields.event_type || '日程'),
-          status: textValue(item.fields.status ?? item.status),
-          relatedMatter: textValue(item.fields.related_matter),
-        }))
-        .filter((item) => item.date && (item.date >= today || !isClosedStatus(item.status)))
-        .sort((left, right) => {
-          const leftIsUpcoming = left.date >= today
-          const rightIsUpcoming = right.date >= today
-          if (leftIsUpcoming !== rightIsUpcoming) return leftIsUpcoming ? -1 : 1
-
-          const leftValue = `${left.date} ${left.time}`
-          const rightValue = `${right.date} ${right.time}`
-          return leftIsUpcoming
-            ? leftValue.localeCompare(rightValue)
-            : rightValue.localeCompare(leftValue)
-        })
-        .slice(0, 8),
-    [records],
-  )
-
-  const taskItems = useMemo(() => {
-    const items: Array<{
-      id: string
-      title: string
-      date: string
-      source: string
-      detail: string
-      status: string
-    }> = []
-
-    records.forEach((record) => {
-      const status = textValue(record.fields.status ?? record.status)
-      if (isClosedStatus(status)) return
-
-      if (record.module === 'calendar_event') {
-        const eventType = textValue(record.fields.event_type)
-        if (eventType === '任务' || eventType === '跟进') {
-          items.push({
-            id: `${record.id}-calendar-task`,
-            title: record.title,
-            date: textValue(record.fields.date ?? record.date),
-            source: eventType,
-            detail: textValue(record.fields.related_matter),
-            status,
-          })
-        }
-        return
-      }
-
-      if (record.module === 'litigation') {
-        const nextTask = textValue(record.fields.next_task)
-        const nextTaskDue = textValue(record.fields.next_task_due)
-        const keyDeadline = textValue(record.fields.limitation_deadline)
-        if (nextTask || nextTaskDue) {
-          items.push({
-            id: `${record.id}-next-task`,
-            title: nextTask || `${record.title} · 下一步`,
-            date: nextTaskDue,
-            source: '诉讼',
-            detail: record.title,
-            status,
-          })
-        }
-        if (keyDeadline) {
-          items.push({
-            id: `${record.id}-deadline`,
-            title: `${record.title} · 关键期限`,
-            date: keyDeadline,
-            source: '期限',
-            detail: textValue(record.fields.court || record.fields.case_number),
-            status,
-          })
-        }
-        return
-      }
-
-      if (record.module === 'non_litigation') {
-        const deadline = textValue(record.fields.delivery_deadline)
-        if (deadline) {
-          items.push({
-            id: `${record.id}-delivery`,
-            title: `${record.title} · 交付`,
-            date: deadline,
-            source: '非诉',
-            detail: textValue(record.fields.client_name),
-            status,
-          })
-        }
-        return
-      }
-
-      if (record.module === 'invoice') {
-        const invoiceStatus = textValue(record.fields.invoice_status)
-        if (invoiceStatus && !closedInvoiceStatuses.has(invoiceStatus)) {
-          const receivable = moneyValue(record.fields.receivable_amount)
-          const paid = moneyValue(record.fields.paid_amount)
-          items.push({
-            id: `${record.id}-invoice`,
-            title: record.title,
-            date: textValue(record.fields.invoice_date),
-            source: '开票',
-            detail: receivable > 0 ? `应收 ${receivable}，已收 ${paid}` : textValue(record.fields.client_name),
-            status: invoiceStatus,
-          })
-        }
-      }
-    })
-
-    return items
-      .sort((left, right) => (left.date || '9999-12-31').localeCompare(right.date || '9999-12-31'))
-      .slice(0, 8)
-  }, [records])
-
-  const quickActions: Array<{ key: ModuleKey | 'drafting' | 'inbox'; label: string; icon: typeof Users }> = [
-    { key: 'client', label: '新建客户', icon: Users },
-    { key: 'litigation', label: '新建案件', icon: Landmark },
-    { key: 'conflict_check', label: '利冲检查', icon: ShieldCheck },
-    { key: 'drafting', label: '文书起草', icon: FileText },
-    { key: 'inbox', label: '收件箱', icon: Inbox },
-    { key: 'invoice', label: '新开发票', icon: ReceiptText },
+export default function Dashboard({ records, onNavigate, onSeedDemo, onOpen }: {
+  records: RecordSummary[]
+  onNavigate: (page: ModuleKey | 'drafting' | 'inbox', request?: { action: 'create' }) => void
+  onSeedDemo: () => void
+  onOpen: (record: RecordSummary) => void
+}) {
+  const today = todayIso()
+  const [day, setDay] = useState('')
+  const [offset, setOffset] = useState(0)
+  const [overdue, setOverdue] = useState(false)
+  const [more, setMore] = useState(false)
+  const tabsRef = useRef<HTMLDivElement>(null)
+  const tabsLensRef = useSlidingLens(tabsRef, 'button.chosen', [day, overdue], 'horizontal')
+  const items = useMemo(() => schedules(records), [records])
+  const late = items.filter(item => item.date && item.date < today)
+  const list = day ? items.filter(item => item.date === day) : overdue ? late : items.filter(item => !item.date || item.date >= today)
+  const recent = records.filter(r => r.module !== 'calendar_event' && moduleLabels[r.module]).slice(0, 6)
+  const invoices = records.filter(r => r.module === 'invoice' && !closedInvoiceStatuses.has(textValue(r.fields.invoice_status)))
+  const money = invoices.reduce((total, r) => total + moneyValue(r.fields.receivable_amount), 0)
+  const matters = records.filter(r => !isClosedStatus(r.status))
+  const stats: [ModuleKey, string, number, string][] = [
+    ['client','客户档案',records.filter(r => r.module === 'client').length, ''],
+    ['litigation','在办诉讼',matters.filter(r => r.module === 'litigation').length, ''],
+    ['non_litigation','在办非诉',matters.filter(r => r.module === 'non_litigation').length, ''],
+    ['invoice','待核开票',invoices.length, money > 0 ? '应收 ¥' + money.toLocaleString('zh-CN') : ''],
+  ]
+  const now = new Date(today + 'T12:00:00')
+  const first = new Date(now.getFullYear(), now.getMonth() + offset, 1)
+  const month = first.getMonth()
+  const marked = new Set(items.map(item => item.date))
+  const start = (first.getDay() + 6) % 7
+  const days = new Date(first.getFullYear(), month + 1, 0).getDate()
+  const actions = [
+    { label:'新建案件', icon:Plus, run:() => onNavigate('litigation',{action:'create'}) },
+    { label:'利冲检查', icon:ShieldCheck, run:() => onNavigate('conflict_check',{action:'create'}) },
+    { label:'文书起草', icon:FilePenLine, run:() => onNavigate('drafting') },
+    { label:'导入材料', icon:Inbox, run:() => onNavigate('inbox') },
   ]
 
-  return (
-    <div className="dashboard-grid">
-      <Metric
-        title="客户档案"
-        value={metrics.client}
-        icon={Users}
-        onClick={() => setActive('client')}
-        subtitle={metrics.newClientsThisMonth > 0 ? `本月新增 ${metrics.newClientsThisMonth}` : undefined}
-      />
-      <Metric
-        title="诉讼案件"
-        value={metrics.litigation}
-        icon={Landmark}
-        onClick={() => setActive('litigation')}
-        badge={metrics.urgentDeadlines > 0 ? `${metrics.urgentDeadlines} 紧急` : undefined}
-        badgeTone={metrics.urgentDeadlines > 0 ? 'red' : 'blue'}
-      />
-      <Metric
-        title="非诉业务"
-        value={metrics.nonLitigation}
-        icon={FileInput}
-        onClick={() => setActive('non_litigation')}
-        subtitle={metrics.pendingDelivery > 0 ? `${metrics.pendingDelivery} 待交付` : undefined}
-      />
-      <Metric
-        title="待核开票"
-        value={metrics.invoiceOpen}
-        icon={ReceiptText}
-        onClick={() => setActive('invoice')}
-        subtitle={metrics.receivableTotal > 0 ? `应收 ${moneyLabel(metrics.receivableTotal)}` : undefined}
-      />
-
-      <section className="wide-panel quick-actions-panel">
-        <div className="section-title">
-          <div>
-            <h2>快捷操作</h2>
-            <span>常用功能一键直达</span>
-          </div>
-        </div>
-        <div className="quick-actions">
-          {quickActions.map((action) => (
-            <button
-              key={action.label}
-              type="button"
-              className="quick-action-btn"
-              onClick={() => setActive(action.key as ModuleKey)}
-            >
-              <action.icon size={18} />
-              <span>{action.label}</span>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      <section className="wide-panel recent-records-panel">
-        <div className="section-title">
-          <div>
-            <h2>最近记录</h2>
-            <span>跨模块最新动态</span>
-          </div>
-          <button type="button" onClick={() => setActive('calendar_event')}>
-            查看全部
-          </button>
-        </div>
-        <div className="recent-records">
-          {recentRecords.length === 0 ? (
-            <div className="empty-block">
-              <p>暂无记录。</p>
-              <button type="button" onClick={onSeedDemo}>
-                <Sparkles size={14} /> 一键载入示例数据
-              </button>
+  return <div className="overview">
+    <div className="overview-main">
+      <div className="stat-strip">
+        {stats.map(([key,label,count,hint]) => {
+          const Icon = moduleIcons[key]
+          return <button type="button" key={key} onClick={() => onNavigate(key)} title={hint || label}>
+            <span className="stat-label"><span className="stat-icon" aria-hidden="true"><Icon size={15}/></span>{label}</span>
+            <div className="stat-foot">
+              <strong>{count}</strong>
+              {hint && <small className="stat-hint">{hint}</small>}
             </div>
-          ) : (
-            recentRecords.map((record) => (
-              <article
-                key={record.id}
-                className="recent-record-row"
-                onClick={() => setActive(record.module)}
-              >
-                <em className="recent-tag">{MODULE_LABELS[record.module] ?? record.module}</em>
-                <div>
-                  <strong>{record.title}</strong>
-                  <span>{record.date ? formatDateLabel(record.date) : '—'}</span>
-                </div>
-              </article>
-            ))
-          )}
-        </div>
-      </section>
-
-      <CalendarMonthView
-        records={records}
-        month={month}
-        setMonth={setMonth}
-        className="dashboard-calendar"
-      />
-
-      <section className="wide-panel">
-        <div className="section-title">
-          <div>
-            <h2>近期日程</h2>
-            <span>开庭、会议、交付、期限和跟进安排</span>
-          </div>
-          <button type="button" onClick={() => setActive('calendar_event')}>
-            <CalendarDays size={14} /> 进入日历
           </button>
-        </div>
-        <div className="schedule-list">
-          {calendarItems.length === 0 ? (
-            <div className="empty-block">
-              <p>暂无近期日程。</p>
-              <button type="button" onClick={onSeedDemo}>
-                <Sparkles size={14} /> 一键载入示例数据
-              </button>
-            </div>
-          ) : (
-            calendarItems.map((item) => (
-              <article key={item.id} className={item.date < today ? 'overdue' : ''}>
-                <time>
-                  <strong>{formatDateLabel(item.date)}</strong>
-                  <span>{item.date}{item.time ? ` ${item.time}` : ''}</span>
-                </time>
-                <div>
-                  <strong>{item.title}</strong>
-                  <span>{item.relatedMatter || item.status || '未关联事项'}</span>
-                </div>
-                <em>{item.type}</em>
-              </article>
-            ))
-          )}
-        </div>
-      </section>
-
-      <section className="wide-panel">
-        <div className="section-title">
-          <div>
-            <h2>待办任务</h2>
-            <span>从日历任务、诉讼进度、非诉交付和开票状态汇总</span>
+        })}
+      </div>
+      <section className="agenda overview-card">
+        <div className="home-heading">
+          <h2>{day ? day.slice(5).replace('-', ' 月 ') + ' 日' : '待办日程'}</h2>
+          <div ref={tabsRef} className="home-tabs lg-lens-track">
+            <div ref={tabsLensRef} className="lg-sliding-lens" aria-hidden="true" />
+            <button type="button" className={!day && !overdue ? 'chosen' : ''} onClick={() => { setDay(''); setOverdue(false); setMore(false) }}>近期</button>
+            <button type="button" className={!day && overdue ? 'chosen' : ''} onClick={() => { setDay(''); setOverdue(true); setMore(false) }}>逾期 <span>{late.length}</span></button>
           </div>
-          <button type="button" onClick={() => setActive('litigation')}>
-            <ListTodo size={14} /> 查看来源
-          </button>
+          <button type="button" className="ghost more-link" onClick={() => onNavigate('calendar_event')}>全部日程<ArrowRight size={14}/></button>
         </div>
-        <div className="task-list">
-          {taskItems.length === 0 ? (
-            <div className="empty-block">
-              <p>暂无待办任务。</p>
-              <button type="button" onClick={() => setActive('calendar_event')}>
-                <Plus size={14} /> 新增日程任务
-              </button>
-            </div>
-          ) : (
-            taskItems.map((item) => (
-              <article key={item.id} className={item.date && item.date < today ? 'overdue' : ''}>
-                <CheckCircle2 size={16} />
-                <div>
-                  <strong>{item.title}</strong>
-                  <span>{item.detail || item.status || '待处理'}</span>
-                </div>
-                <time>{item.date ? formatDateLabel(item.date) : '未设期限'}</time>
-                <em>{item.source}</em>
-              </article>
-            ))
-          )}
-        </div>
+        {!list.length && <div className="empty-state"><CalendarDays size={26}/>
+          {day ? '当天没有待办日程' : overdue ? '没有逾期日程' : '暂时没有近期日程'}
+          <button className="ghost" onClick={() => onNavigate('calendar_event', { action:'create' })}><Plus size={14}/>新建日程</button>
+        </div>}
+        {list.slice(0, more ? undefined : 5).map(item =>
+          <button key={item.key} className="agenda-row" onClick={() => onOpen(item.record)}>
+            <time>{item.date ? item.date.slice(5).replace('-', '/') : '待定'}<small>{item.time || '全天'}</small></time>
+            <span className="activity-type" data-type={item.type}>{item.type}</span>
+            <span className="agenda-name">{item.title}</span>
+            <span className={item.date && item.date < today ? 'late' : 'muted'}>{formatDateLabel(item.date)}</span>
+          </button>)}
+        {list.length > 5 && <button className="ghost expand-list" onClick={() => setMore(!more)}>{more ? '收起' : '展开其余 ' + (list.length - 5) + ' 项'}</button>}
       </section>
-
-      <footer className="dashboard-status-bar">
-        <span className="status-path" title={workspacePath}>
-          <FolderOpen size={13} /> {workspacePath || '未选择工作区'}
-        </span>
-        <span className="status-sync">
-          <Search size={13} /> {syncLabel}
-        </span>
-        <span className="status-ok">系统运行正常</span>
-      </footer>
+      <section className="overview-card">
+        <div className="home-heading"><h2>最近业务</h2><span className="muted">按业务日期</span></div>
+        {recent.map(r => {
+          const Icon = moduleIcons[r.module]
+          return <button key={r.path ?? r.id} className="record-line" onClick={() => onOpen(r)}>
+            <Icon size={16}/><span>{moduleLabels[r.module]}</span><strong>{r.title}</strong><span>{r.status}</span><time>{r.date}</time>
+          </button>
+        })}
+        {!recent.length && <div className="empty-state">暂无业务记录<button onClick={onSeedDemo}>载入示例数据</button></div>}
+      </section>
     </div>
-  )
+    <aside className="home-rail">
+      <div className="home-calendar overview-card">
+        <div className="home-heading">
+          <h2>{first.getFullYear()} 年 {month + 1} 月</h2>
+          <div className="month-nav lg-group">
+            <button type="button" className="ghost" aria-label="上个月" onClick={() => setOffset(offset - 1)}><ChevronLeft size={15}/></button>
+            <button type="button" className="ghost" onClick={() => { setOffset(0); setDay(today) }}>今天</button>
+            <button type="button" className="ghost" aria-label="下个月" onClick={() => setOffset(offset + 1)}><ChevronRight size={15}/></button>
+          </div>
+        </div>
+        <div className="day-grid">
+          {Array.from('一二三四五六日').map(d => <span key={d}>{d}</span>)}
+          {Array.from({ length: Math.ceil((start + days) / 7) * 7 }, (_, i) => {
+            const d = new Date(first.getFullYear(), month, i - start + 1)
+            const iso = localIsoDate(d)
+            return <button key={iso} aria-label={iso} aria-pressed={day === iso} data-today={iso === today}
+              data-mark={marked.has(iso)} disabled={month !== d.getMonth()}
+              onClick={() => { setDay(iso === day ? '' : iso); setMore(false) }}>{d.getDate()}</button>
+          })}
+        </div>
+      </div>
+      <section className="overview-card">
+        <h2>常用操作</h2>
+        <div className="home-shortcuts">{actions.map(({ label, icon:Icon, run }) =>
+          <button type="button" key={label} onClick={run}><span className="shortcut-icon" aria-hidden="true"><Icon size={16}/></span><span>{label}</span></button>)}</div>
+      </section>
+      <section className="overview-card">
+        <div className="home-heading"><h2>待核开票</h2><button type="button" className="ghost more-link" onClick={() => onNavigate('invoice')}>查看<ArrowRight size={14}/></button></div>
+        {invoices.slice(0,3).map(r => <button className="invoice-link" key={r.path ?? r.id} onClick={() => onOpen(r)}>
+          <span>{r.title}</span><strong>¥{moneyValue(r.fields.receivable_amount).toLocaleString('zh-CN')}</strong></button>)}
+        <p className="muted">合计应收 ¥{money.toLocaleString('zh-CN')}</p>
+      </section>
+    </aside>
+  </div>
 }

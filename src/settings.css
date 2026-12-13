@@ -1,0 +1,364 @@
+/* ==========================================================================
+ * Settings Page & Inbox Page — Sliding Glass Tabs + Clean Paper Panels
+ * ========================================================================== */
+
+.settings-page {
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.settings-tabs,
+.module-pills,
+.provider-pills,
+.switch-row,
+.tech-item,
+.about-logo,
+.trash-line,
+.inbox-toolbar,
+.inbox-tabs,
+.inbox-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Liquid Glass Pill Tab Strip */
+.settings-tabs {
+  display: inline-flex;
+  margin-bottom: 22px;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 999px;
+  background: rgba(92, 42, 34, 0.06);
+  border: 1px solid rgba(92, 42, 34, 0.08);
+}
+
+.settings-tabs button {
+  position: relative;
+  z-index: 1;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  min-height: 34px;
+  height: 34px;
+  padding: 0 16px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.settings-tabs button:hover:not(:disabled) {
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+}
+
+.settings-tabs button.active {
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+
+.settings-tabs button.active svg {
+  color: var(--accent);
+}
+
+.settings-body {
+  animation: lg-page-enter 0.2s var(--ease-liquid) both;
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(260px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.settings-page .panel {
+  display: grid;
+  gap: 16px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.settings-page .section-title {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.settings-page code,
+.prompt-preview pre {
+  word-break: break-all;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.settings-page .field-row,
+.tech-stack-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.module-pills button,
+.provider-pills button {
+  min-height: 34px;
+  padding: 4px 13px;
+  font-weight: 500;
+}
+
+.module-pills button.active,
+.provider-pills button.active {
+  background: linear-gradient(180deg, rgba(201, 42, 38, 0.14), rgba(201, 42, 38, 0.08));
+  color: var(--accent-deep);
+  border-color: rgba(201, 42, 38, 0.24);
+}
+
+.settings-page ul {
+  padding-left: 18px;
+}
+
+.settings-page li {
+  margin: 8px 0;
+  color: var(--ink-secondary);
+}
+
+.field-list article {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.field-list article > div {
+  margin-right: auto;
+  flex: 1;
+  min-width: 110px;
+}
+
+.field-list article label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.field-list article span,
+.tech-item span,
+.trash-line small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.field-list .icon-btn {
+  padding: 5px;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+  color: var(--danger);
+}
+
+.settings-page .prompt-preview-body,
+.prompt-blocks {
+  display: grid;
+  gap: 14px;
+  margin-top: 14px;
+  min-width: 0;
+}
+
+.prompt-blocks pre {
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  max-height: 230px;
+  overflow: auto;
+  font-family: var(--mono);
+}
+
+.prompt-blocks .role {
+  margin-right: 10px;
+}
+
+.about-panel {
+  grid-column: 1 / -1;
+}
+
+.tech-stack-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 14px;
+}
+
+.tech-item {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(246, 241, 235, 0.72);
+  border: 1px solid var(--line);
+  gap: 13px;
+}
+
+.about-logo {
+  gap: 16px;
+}
+
+.tech-item svg,
+.test-banner.ok,
+.ready-badge {
+  color: var(--jade);
+}
+
+.ready-badge.off {
+  color: var(--kraft-deep);
+}
+
+.test-banner.fail,
+.settings-page [role=alert] {
+  color: var(--danger);
+}
+
+.trash-line {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  justify-content: space-between;
+}
+
+/* --- Inbox Page --- */
+.inbox-drop {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 11px;
+  min-height: 192px;
+  border: 1.5px dashed rgba(201, 42, 38, 0.28);
+  border-radius: 22px;
+  background:
+    radial-gradient(360px 180px at 50% 0%, rgba(201, 42, 38, 0.06), transparent 72%),
+    rgba(255, 255, 255, 0.82);
+  color: var(--muted);
+  padding: 26px;
+  text-align: center;
+  margin-bottom: 22px;
+  transition: border-color 0.2s var(--ease-liquid), background 0.2s var(--ease-liquid);
+}
+
+.inbox-drop:hover {
+  border-color: rgba(201, 42, 38, 0.45);
+  background:
+    radial-gradient(380px 180px at 50% 0%, rgba(201, 42, 38, 0.09), transparent 72%),
+    rgba(255, 255, 255, 0.94);
+}
+
+.inbox-drop > svg {
+  color: var(--accent);
+}
+
+.inbox-drop strong {
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.inbox-drop button.primary {
+  height: var(--ctl-md);
+  min-height: var(--ctl-md);
+  padding: 0 20px;
+}
+
+.inbox-toolbar {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.inbox-tabs {
+  padding: 3px;
+  gap: 2px;
+  border-radius: 13px;
+  background: rgba(92, 42, 34, 0.06);
+  border: 1px solid rgba(92, 42, 34, 0.08);
+}
+
+.inbox-tabs button {
+  position: relative;
+  z-index: 1;
+  min-height: 30px;
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-radius: 10px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.inbox-tabs button:hover:not(:disabled) {
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink);
+}
+
+.inbox-tabs button.active {
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+
+.inbox-tabs em {
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(92, 42, 34, 0.08);
+}
+
+.inbox-tabs button.active em {
+  background: rgba(201, 42, 38, 0.14);
+  color: var(--accent-deep);
+}
+
+.inbox-entry {
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+  margin-bottom: 12px;
+}
+
+.inbox-entry details {
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.inbox-page [role=alert] {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.inbox-page .dynamic-form {
+  margin: 18px 0;
+}
+
+.inbox-page .ledger-editor > header {
+  justify-content: space-between;
+}
+
+.inbox-page .ledger-editor-body {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 960px) {
+  .settings-grid {
+    grid-template-columns: 1fr;
+  }
+  .settings-tabs {
+    border-radius: 16px;
+  }
+}

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSlidingLens } from '../liquid-glass/useSlidingLens'
 import {
   Check,
   Copy,
@@ -22,7 +23,9 @@ import {
   type TemplateListItem,
   type TemplateMetadata,
   type TemplateVariable,
-  convertDocumentToTemplate,
+  detectVariables,
+  extractTextFromDocx,
+  generateTemplateDocx,
   createBuiltinFreeDraftDocx,
   deleteTemplate,
   draftDocument,
@@ -46,7 +49,9 @@ import {
   resolveFreeDraftTemplate,
   type NormalizedFreeDraftResult,
 } from '../storage/drafting-logic'
-import { friendlyError } from '../shared/utils'
+import { confirmAction, friendlyError } from '../shared/utils'
+import { todayIso } from '../shared/constants'
+import '../drafter.css'
 
 type DraftMode = 'template' | 'free'
 type TemplateSubView = 'list' | 'review'
@@ -57,9 +62,9 @@ interface Props {
   aiSettings: AISettings
   onConfigSaved: (config: WorkspaceConfig) => void
   setStatus: (status: string) => void
+  onDirtyChange?: (dirty: boolean) => void
+  onConfigureAi?: () => void
 }
-
-const todayLabel = () => new Date().toISOString().slice(0, 10)
 
 const templateStatusLabel = (template: TemplateListItem): string => {
   if (template.supportsFreeDraft) return '自由起草可用'
@@ -84,7 +89,7 @@ const stringifyCollected = (value: unknown): Record<string, string> => {
   )
 }
 
-export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, setStatus }: Props) {
+export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, setStatus, onDirtyChange, onConfigureAi }: Props) {
   const [mode, setMode] = useState<DraftMode>('template')
   const [templates, setTemplates] = useState<TemplateListItem[]>([])
   const [templateDir, setTemplateDir] = useState('')
@@ -97,6 +102,9 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
   const [activeTemplateBase64, setActiveTemplateBase64] = useState('')
   const [templateValues, setTemplateValues] = useState<Record<string, string>>({})
   const [templateDocBase64, setTemplateDocBase64] = useState('')
+  const [preview, setPreview] = useState('')
+  const [templateSaved, setTemplateSaved] = useState(false)
+  const [freeSaved, setFreeSaved] = useState(false)
 
   const [freeInput, setFreeInput] = useState('')
   const [freeDraft, setFreeDraft] = useState<NormalizedFreeDraftResult | null>(null)
@@ -111,6 +119,16 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
   const [templateBase64, setTemplateBase64] = useState('')
   const [editingTemplateId, setEditingTemplateId] = useState('')
   const [selectedRecordId, setSelectedRecordId] = useState('')
+  const modeTabsRef = useRef<HTMLDivElement>(null)
+  const modeLensRef = useSlidingLens(modeTabsRef, 'button[aria-pressed="true"]', [mode], 'horizontal')
+
+  const templateDirty = !templateSaved && Boolean(templateInput || Object.keys(templateValues).length)
+  const freeDirty = Boolean(freeInput || (freeDraft && !freeSaved))
+  const dirty = freeDirty || templateDirty || tplSubView === 'review'
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+    return () => onDirtyChange?.(false)
+  }, [dirty, onDirtyChange])
 
   const aiReady = isAiReady(aiSettings)
   const defaultTemplateId = snapshot.config.drafting?.defaultFreeTemplateId ?? ''
@@ -142,73 +160,32 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
       .catch(() => setTemplateDir(''))
   }, [snapshot.workspacePath])
 
-  // B2d: Autofill template values from a selected record
-  const autofillFromRecord = useCallback((recordId: string) => {
-    if (!recordId || !activeTemplateMeta) return
-    const record = snapshot.records.find((r) => r.id === recordId)
-    if (!record) return
+  const clearOutput = () => {
+    setTemplateDocBase64('')
+    setPreview('')
+    setTemplateSaved(false)
+  }
 
-    const recordFields: Record<string, string> = {}
-    // Flatten record.fields into string values
-    for (const [key, val] of Object.entries(record.fields)) {
-      if (val != null && val !== '') {
-        recordFields[key] = String(val)
+  const autofillFromRecord = async (id: string) => {
+    if (!activeTemplateMeta) return
+    const record = snapshot.records.find((r) => r.id === id)
+    if (Object.keys(templateValues).length && !await confirmAction('更换关联记录会清除已填的变量，确认继续？')) return
+    const values: Record<string, string> = {}
+    if (record) {
+      const fields = snapshot.config.modules[record.module].fields
+      const source: Record<string, unknown> = { title: record.title, date: record.date, ...record.fields }
+      for (const variable of activeTemplateMeta.variables) {
+        const matches = fields.filter((field) => field.label === variable.label)
+        const key = variable.placeholder in source
+          ? variable.placeholder : matches.length === 1 ? matches[0].key : ''
+        if (key && source[key] != null) values[variable.placeholder] = String(source[key])
       }
+      setNotice(`已按字段名和标签匹配 ${Object.keys(values).length} 项，请核对后生成。`)
     }
-    // Also add common derived fields
-    if (record.title) recordFields['title'] = record.title
-    if (record.date) recordFields['date'] = record.date
-
-    // Match template variables against record fields
-    const matched: Record<string, string> = {}
-    for (const variable of activeTemplateMeta.variables) {
-      // 1. Direct placeholder match
-      if (recordFields[variable.placeholder]) {
-        matched[variable.placeholder] = recordFields[variable.placeholder]
-        continue
-      }
-      // 2. Label-based fuzzy match
-      const label = variable.label.toLowerCase()
-      for (const [key, val] of Object.entries(recordFields)) {
-        const keyLower = key.toLowerCase()
-        if (
-          label.includes(keyLower) ||
-          keyLower.includes(label) ||
-          (label.includes('当事人') && (keyLower.includes('name') || keyLower.includes('client') || keyLower.includes('party'))) ||
-          (label.includes('案号') && (keyLower.includes('case') || keyLower.includes('number') || keyLower.includes('no'))) ||
-          (label.includes('日期') && (keyLower.includes('date') || keyLower.includes('time'))) ||
-          (label.includes('金额') && (keyLower.includes('amount') || keyLower.includes('money') || keyLower.includes('fee'))) ||
-          (label.includes('法院') && (keyLower.includes('court'))) ||
-          (label.includes('原告') && (keyLower.includes('plaintiff'))) ||
-          (label.includes('被告') && (keyLower.includes('defendant')))
-        ) {
-          matched[variable.placeholder] = val
-          break
-        }
-      }
-      // 3. Direct field key match via key name in record (e.g. client_name field)
-      if (!matched[variable.placeholder]) {
-        for (const [key, val] of Object.entries(recordFields)) {
-          if (variable.placeholder.toLowerCase().includes(key.toLowerCase()) ||
-              key.toLowerCase().includes(variable.placeholder.toLowerCase())) {
-            matched[variable.placeholder] = val
-            break
-          }
-        }
-      }
-    }
-
-    if (Object.keys(matched).length > 0) {
-      setTemplateValues((current) => ({ ...current, ...matched }))
-    }
-  }, [activeTemplateMeta, snapshot.records])
-
-  // B2d: Trigger autofill when a record is selected
-  useEffect(() => {
-    if (selectedRecordId && activeTemplateMeta) {
-      autofillFromRecord(selectedRecordId)
-    }
-  }, [selectedRecordId, activeTemplateMeta, autofillFromRecord])
+    setSelectedRecordId(id)
+    setTemplateValues(values)
+    clearOutput()
+  }
 
   const missingTemplateVariables = useMemo(() => {
     if (!activeTemplateMeta) return []
@@ -216,23 +193,27 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
   }, [activeTemplateMeta, templateValues])
 
   const selectTemplate = async (template: TemplateListItem) => {
+    if (template.id === activeTemplate?.id) return
+    if (templateDirty && !await confirmAction('切换模板将清除尚未保存的内容，确认继续？')) return
     setLoading(true)
     setNotice('')
     try {
       const [base64, metadata] = await Promise.all([
         readDocxBase64(template.docxPath),
-        readTemplateMetadata(template),
+        readTemplateMetadata(snapshot.workspacePath, template),
       ])
       setActiveTemplate(template)
       setActiveTemplateBase64(base64)
       setActiveTemplateMeta(metadata)
       setTemplateValues({})
-      setTemplateDocBase64('')
+      setSelectedRecordId('')
+      setTemplateInput('')
+      clearOutput()
       setMode('template')
       setNotice(
         template.status === 'needs_conversion'
           ? '该文件尚未包含模板占位符，请用 AI 转模板或手动加入 {变量} 后重新扫描。'
-          : `已选择模板：${template.title}`,
+          : '',
       )
     } catch (error) {
       setNotice(`模板打开失败：${friendlyError(error)}`)
@@ -248,18 +229,22 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
       setNotice(`还缺少 ${missing.slice(0, 3).map((item) => item.label).join('、')}。`)
       return
     }
-    const docBase64 = await draftDocument(activeTemplateBase64, values)
-    setTemplateDocBase64(docBase64)
-    setNotice('模板文书已生成，可保存为 .docx。')
-
-    // B2c: Best-effort save to drafts directory
+    setLoading(true)
     try {
-      const draftName = activeTemplate?.title || '模板文书'
-      const recordId = selectedRecordId || undefined
-      await saveDraft(snapshot.workspacePath, docBase64, draftName, recordId)
-      setNotice('文书已保存至草稿箱')
-    } catch {
-      // Best-effort: don't block the main flow
+      const output = await draftDocument(activeTemplateBase64, values)
+      setTemplateDocBase64(output)
+      setPreview(await extractTextFromDocx(output))
+      try {
+        const path = await saveDraft(snapshot.workspacePath, output, activeTemplate?.title || '模板文书', selectedRecordId || undefined)
+        setTemplateSaved(true)
+        setNotice(`已保存草稿：${path}`)
+      } catch (error) {
+        setNotice(`文书已生成，草稿保存失败：${friendlyError(error)}。请导出 Word 文档。`)
+      }
+    } catch (error) {
+      setNotice(`生成文书失败：${friendlyError(error)}`)
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -287,6 +272,7 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
       const parsed = parseStructuredAiJson(result.content)
       const collected = stringifyCollected(parsed?.collected)
       const nextValues = { ...templateValues, ...collected }
+      clearOutput()
       setTemplateValues(nextValues)
 
       const missing = activeTemplateMeta.variables.filter((variable) => !nextValues[variable.placeholder]?.trim())
@@ -294,7 +280,7 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
       if (missing.length > 0) {
         setNotice(question || `还需要补充：${missing.slice(0, 3).map((item) => item.label).join('、')}。`)
       } else {
-        await generateTemplateDoc(nextValues)
+        setNotice('已填入变量，请核对后生成文书。')
       }
     } catch (error) {
       setNotice(`模板变量抽取失败：${friendlyError(error)}`)
@@ -316,21 +302,18 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
     setLoading(true)
     setNotice('')
     try {
-      const history = freeDraft
-        ? [
-            ...freeHistory,
-            {
-              role: 'assistant' as const,
-              content: `上一版草稿：\n${freeDraft.draftBody || freeDraft.questions.join('\n')}`,
-            },
-          ]
-        : freeHistory
+      const history = freeHistory
       const result = await aiChat(aiSettings, buildFreeDraftMessages(freeInput, history))
       const parsed = parseStructuredAiJson(result.content)
       const normalized = normalizeFreeDraftResult(parsed)
       if (normalized.status === 'drafted' && !normalized.draftBody) {
         normalized.draftBody = result.content
       }
+      if (!normalized.draftBody && !normalized.questions.length) {
+        setNotice('未收到有效的草稿或追问，请重新生成。')
+        return
+      }
+      setFreeSaved(false)
       setFreeDraft(normalized)
       const nextHistory: DraftTurn[] = [
         ...history,
@@ -349,17 +332,27 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
 
   const saveGeneratedDocx = async (base64: string, defaultName: string) => {
     try {
-    const { save } = await import('@tauri-apps/plugin-dialog')
-    const filePath = await save({
-      defaultPath: `${defaultName || '法律文书'}_${todayLabel()}.docx`,
-      filters: [{ name: 'Word 文档', extensions: ['docx'] }],
-    })
-    if (!filePath) return
-    await saveDocx(filePath, base64)
-    setStatus(`文书已保存：${filePath}`)
-    } catch (e) {
-      console.error('保存失败:', e);
-      alert('保存文件失败，请重试');
+      const name = `${defaultName || '法律文书'}_${todayIso()}.docx`
+      if (!isTauri()) {
+        const link = document.createElement('a')
+        link.href = 'data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,' + base64
+        link.download = name
+        link.click()
+        setStatus('已请求下载 Word 文档。')
+        return true
+      }
+      const { save } = await import('@tauri-apps/plugin-dialog')
+      const filePath = await save({
+        defaultPath: name,
+        filters: [{ name: 'Word 文档', extensions: ['docx'] }],
+      })
+      if (!filePath) return false
+      await saveDocx(filePath, base64)
+      setStatus(`文书已保存：${filePath}`)
+      return true
+    } catch (error) {
+      setNotice(`保存失败：${friendlyError(error)}`)
+      return false
     }
   }
 
@@ -384,7 +377,7 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
             draft_title: freeDraft.draftTitle || freeDraft.documentType || '法律文书草稿',
             document_type: freeDraft.documentType,
             draft_body: freeDraft.draftBody,
-            generated_date: todayLabel(),
+            generated_date: todayIso(),
             risk_notes: freeDraft.riskNotes.join('\n'),
           })
         } else {
@@ -395,7 +388,7 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
         outputBase64 = await createBuiltinFreeDraftDocx(freeDraft)
         if (resolution.notice) setNotice(resolution.notice)
       }
-      await saveGeneratedDocx(outputBase64, freeDraft.draftTitle || freeDraft.documentType || '自由起草')
+      if (await saveGeneratedDocx(outputBase64, freeDraft.draftTitle || freeDraft.documentType || '自由起草')) setFreeSaved(true)
     } catch (error) {
       setNotice(`自由起草导出失败：${friendlyError(error)}`)
     } finally {
@@ -413,20 +406,17 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
       const selected = await open({ multiple: false, filters: [{ name: 'Word 文档', extensions: ['docx'] }] })
       if (!selected) return
       const filePath = Array.isArray(selected) ? selected[0] : selected
-      setSourceFileName(filePath.split('/').pop() || 'document.docx')
+      setSourceFileName(filePath.split(/[\\/]/).pop() || 'document.docx')
       setLoading(true)
       const base64 = await readDocxBase64(filePath)
-      const result = await convertDocumentToTemplate(base64, aiSettings)
-      setTemplateBase64(result.templateBase64)
-      setEditTitle(result.metadata.title)
-      setEditDescription(result.metadata.description)
-      setEditCategory(result.metadata.category)
-      setEditVariables([...result.metadata.variables])
+      const metadata = await detectVariables(await extractTextFromDocx(base64), aiSettings)
+      setTemplateBase64(base64)
+      setEditTitle(metadata.title)
+      setEditDescription(metadata.description)
+      setEditCategory(metadata.category)
+      setEditVariables(metadata.variables)
       setTplSubView('review')
-      // B2a: Surface AI detection errors to the user
-      if (result.metadata.error) {
-        setNotice(result.metadata.error)
-      }
+      setNotice(metadata.error ?? '')
     } catch (error) {
       setNotice(`模板转换失败：${friendlyError(error)}`)
     } finally {
@@ -494,7 +484,7 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
         id: editingTemplateId || '',
         title: editTitle || sourceFileName || '未命名模板',
         description: editDescription,
-        variables: editVariables,
+        variables: editVariables.map((v) => ({ ...v, placeholder: v.placeholder.trim() })),
         originalFilename: sourceFileName,
         createdAt: new Date().toISOString(),
         category: editCategory || undefined,
@@ -506,8 +496,18 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
         // Update existing template metadata
         await updateTemplateMetadata(snapshot.workspacePath, metadata)
       } else {
-        // Create new template
-        await saveTemplate(snapshot.workspacePath, templateBase64, metadata)
+        const replacements = editVariables.map((v) => ({ originalText: v.example || '', placeholder: v.placeholder.trim() }))
+        if (!replacements.length || replacements.some((r) => !r.originalText.trim() || !/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(r.placeholder))) {
+          throw new Error('请填写原文和变量名。变量名仅可使用英文字母、数字和下划线，不能以数字开头。')
+        }
+        if (new Set(replacements.map((r) => r.placeholder)).size !== replacements.length) {
+          throw new Error('变量名称不能重复。')
+        }
+        const converted = await generateTemplateDocx(templateBase64, replacements)
+        const text = await extractTextFromDocx(converted)
+        const unmatched = replacements.find((r) => !text.includes(`{${r.placeholder}}`))
+        if (unmatched) throw new Error(`未匹配到「${unmatched.originalText}」，请检查原文。`)
+        await saveTemplate(snapshot.workspacePath, converted, metadata)
       }
 
       await refreshTemplates()
@@ -527,7 +527,7 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
   }
 
   const handleDeleteTemplate = async (id: string) => {
-    if (!confirm('确定删除此模板？')) return
+    if (!await confirmAction('删除所选模板及其文件？此操作不可撤销。')) return
     try {
       await deleteTemplate(snapshot.workspacePath, id)
       if (defaultTemplateId === id) {
@@ -544,7 +544,9 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
         setActiveTemplateMeta(null)
         setActiveTemplateBase64('')
         setTemplateValues({})
-        setTemplateDocBase64('')
+        setTemplateInput('')
+        setSelectedRecordId('')
+        clearOutput()
       }
       await refreshTemplates()
     } catch (error) {
@@ -552,486 +554,231 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
     }
   }
 
+  const review = tplSubView === 'review'
+  const templateMode = mode === 'template'
+  const ready = activeTemplate?.status !== 'needs_conversion'
+  const changeMode = (next: DraftMode) => {
+    setMode(next)
+    setNotice('')
+  }
+  const updateVariable = (index: number, patch: Partial<TemplateVariable>) =>
+    setEditVariables((items) => items.map((item, i) => i === index ? { ...item, ...patch } : item))
+
   return (
-    <div className="drafting-page">
-      <section className="drafting-hero glass-strong">
-        <div>
-          <p className="drafting-kicker">Document Studio</p>
-          <h2>告诉我你要起草什么文书。</h2>
-          <span>模板起草守住格式，自由起草补全文书；两种模式都支持导出 .docx。</span>
-        </div>
-        <div className="drafting-mode-switch" role="tablist" aria-label="文书起草模式">
-          <button type="button" className={mode === 'template' ? 'active' : ''} onClick={() => setMode('template')}>
-            <FileText size={15} /> 模板起草
+    <div className="drafter">
+      <header className="drafter-bar">
+        <div ref={modeTabsRef} role="group" aria-label="起草模式" className="draft-tabs lg-lens-track">
+          <div ref={modeLensRef} className="lg-sliding-lens" aria-hidden="true" />
+          <button type="button" aria-pressed={templateMode} onClick={() => changeMode('template')} disabled={loading || review}>
+            <FileText size={15} />模板起草
           </button>
-          <button type="button" className={mode === 'free' ? 'active' : ''} onClick={() => setMode('free')}>
-            <Sparkles size={15} /> 自由起草
+          <button type="button" aria-pressed={!templateMode} onClick={() => changeMode('free')} disabled={loading || review}>
+            <Sparkles size={15} />自由起草
           </button>
         </div>
-      </section>
+        {loading && <Loader2 className="spinning" size={16} />}
+        {templateMode && !review && (
+          <div className="drafter-actions">
+            <button disabled={loading || !aiReady} title={!aiReady ? '请先在设置中配置 AI 服务' : '从文书识别变量'} onClick={handleUpload}>
+              <WandSparkles size={15} />AI 转模板
+            </button>
+            <button className="primary" disabled={loading} onClick={handleImportTemplate}><Upload size={15} />导入模板</button>
+          </div>
+        )}
+        {!templateMode && (
+          <button disabled={loading} onClick={async () => {
+            if (freeDirty && !await confirmAction('开始新文书将清除当前内容，确认继续？')) return
+            setFreeDraft(null)
+            setFreeHistory([])
+            setFreeInput('')
+            setFreeSaved(false)
+            setNotice('')
+          }}><Plus size={15} />新文书</button>
+        )}
+      </header>
+      {notice && <div role="status" className="draft-notice">
+        <span>{notice}</span>
+        <button className="ghost" onClick={() => setNotice('')} aria-label="关闭提示"><X size={14} /></button>
+      </div>}
+      {review ? (
+        <section className="draft-review">
+          <header>
+            <h2>确认模板变量</h2><small>{sourceFileName}</small>
+            <button className="ghost" disabled={loading} onClick={async () => {
+              if (await confirmAction('放弃本次模板转换？')) setTplSubView('list')
+            }}>取消</button>
+            <button className="primary" disabled={loading} onClick={handleSaveTemplate}><Save size={15} />保存模板</button>
+          </header>
+          <div className="review-fields">
+            <label className="field">模板名称<input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} /></label>
+            <label className="field">描述<input value={editDescription} onChange={(e) => setEditDescription(e.target.value)} /></label>
+            <label className="field">分类
+              <select value={editCategory} onChange={(e) => setEditCategory(e.target.value)}>
+                <option value="">未分类</option>
+                {['诉讼', '非诉', '合同', '其他'].map((o) => <option key={o}>{o}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="variable-row"><span>文书原文</span><span>变量名称</span><span>显示标签</span><span>类型</span></div>
+          {editVariables.map((v, i) => (
+            <div key={i} className="variable-row">
+              <input aria-label="文书原文" value={v.example || ''} onChange={(e) => updateVariable(i, { example: e.target.value })} />
+              <input aria-label="变量名称" value={v.placeholder} onChange={(e) => updateVariable(i, { placeholder: e.target.value })} />
+              <input aria-label="显示标签" value={v.label} onChange={(e) => updateVariable(i, { label: e.target.value })} />
+              <select aria-label="类型" value={v.type} onChange={(e) => updateVariable(i, { type: e.target.value as TemplateVariable['type'] })}>
+                <option value="text">文本</option><option value="date">日期</option>
+                <option value="money">金额</option><option value="number">数字</option><option value="long_text">长文本</option>
+              </select>
+              <button className="ghost" title="删除变量" onClick={() => setEditVariables((items) => items.filter((_, idx) => idx !== i))}>
+                <Trash2 size={15} />
+              </button>
+            </div>
+          ))}
+          <button onClick={() => setEditVariables((items) => [...items, {
+            placeholder: `var_${items.length + 1}`, label: '新变量', type: 'text',
+          }])}><Plus size={15} />添加变量</button>
+        </section>
+      ) : templateMode ? (
+        <div className="drafter-grid">
+          <aside className="draft-library">
+            <header>
+              <h2>模板库</h2><small>{templates.length}</small>
+              <button className="ghost" title={`打开模板文件夹 ${templateDir}`} onClick={handleOpenTemplateDir}><FolderOpen size={16} /></button>
+              <button className="ghost" title="扫描模板" disabled={loading} onClick={handleScanTemplates}><RefreshCw size={15} /></button>
+            </header>
+            {templates.length === 0 && <p>暂无本地模板</p>}
+            {templates.map((item) => (
+              <article key={item.id} className={activeTemplate?.id === item.id ? 'selected' : ''}>
+                <button className="draft-select" onClick={() => selectTemplate(item)} disabled={loading}>
+                  <strong>{item.title}</strong>
+                  <small>{item.category || '未分类'} · {item.variableCount} 个变量 · {templateStatusLabel(item)}</small>
+                  {defaultTemplateId === item.id && <small>自由起草默认模板</small>}
+                </button>
+                <button className="ghost" title="删除模板" disabled={loading} onClick={() => handleDeleteTemplate(item.id)}>
+                  <Trash2 size={14} />
+                </button>
+              </article>
+            ))}
+          </aside>
 
-      {notice ? (
-        <div className="glass-status">
-          <span>{notice}</span>
-          <button type="button" className="icon-btn" onClick={() => setNotice('')} aria-label="关闭提示">
-            <X size={14} />
-          </button>
-        </div>
-      ) : null}
-
-      <div className="drafting-grid">
-        <aside className="drafting-side glass-panel">
-          <TemplateLibrary
-            templates={templates}
-            selectedId={activeTemplate?.id ?? ''}
-            defaultTemplateId={defaultTemplateId}
-            subView={tplSubView}
-            loading={loading}
-            aiReady={aiReady}
-            sourceFileName={sourceFileName}
-            templateDir={templateDir}
-            editTitle={editTitle}
-            editDescription={editDescription}
-            editCategory={editCategory}
-            editVariables={editVariables}
-            onUpload={handleUpload}
-            onImport={handleImportTemplate}
-            onOpenDir={handleOpenTemplateDir}
-            onScan={handleScanTemplates}
-            onSelect={selectTemplate}
-            onDelete={handleDeleteTemplate}
-            onSave={handleSaveTemplate}
-            onCancel={() => setTplSubView('list')}
-            onTitleChange={setEditTitle}
-            onDescriptionChange={setEditDescription}
-            onCategoryChange={setEditCategory}
-            onUpdateVariable={(index, field, value) => setEditVariables((current) => {
-              const next = [...current]
-              next[index] = { ...next[index], [field]: value }
-              return next
-            })}
-            onRemoveVariable={(index) => setEditVariables((current) => current.filter((_, idx) => idx !== index))}
-            onAddVariable={() => setEditVariables((current) => [
-              ...current,
-              { placeholder: `var_${current.length + 1}`, label: '新变量', type: 'text' },
-            ])}
-          />
-        </aside>
-
-        <main className="drafting-workspace">
-          {mode === 'template' ? (
-            <section className="drafting-composer glass-strong">
-              <div className="drafting-panel-heading">
-                <div>
-                  <h3>{activeTemplate ? activeTemplate.title : '选择模板后开始'}</h3>
-                  <span>{activeTemplateMeta?.description || '从左侧模板库选择，或上传一篇文书转换为模板。'}</span>
-                </div>
+          {activeTemplate && activeTemplateMeta ? (
+            <section className="draft-composer">
+              <header>
+                <h2>{activeTemplate.title}</h2>
                 {templateDocBase64 ? (
-                  <button type="button" className="primary" onClick={() => saveGeneratedDocx(templateDocBase64, activeTemplate?.title || '模板文书')}>
-                    <Download size={15} /> 保存 .docx
+                  <button className="primary" onClick={async () => {
+                    if (await saveGeneratedDocx(templateDocBase64, activeTemplate.title)) setTemplateSaved(true)
+                  }}><Download size={15} />导出 Word</button>
+                ) : (
+                  <button className="primary" onClick={() => generateTemplateDoc(templateValues)} disabled={loading || !ready}>
+                    <Check size={15} />生成文书
                   </button>
-                ) : null}
-              </div>
-
-              <textarea
-                className="drafting-main-input"
-                value={templateInput}
-                onChange={(event) => setTemplateInput(event.target.value)}
-                placeholder="粘贴当事人、事实、日期、金额等信息，AI 会按模板变量提取。"
-              />
-              {snapshot.records.length > 0 && (
-                <div className="drafting-actions" style={{ justifyContent: 'flex-start', gap: 8 }}>
-                  <span style={{ fontSize: 12, color: 'var(--glass-muted)' }}>从案件记录填充：</span>
-                  <select
-                    value={selectedRecordId}
-                    onChange={(e) => {
-                      const id = e.target.value
-                      setSelectedRecordId(id)
-                      if (id) autofillFromRecord(id)
-                    }}
-                    style={{ flex: 1, maxWidth: 300 }}
-                  >
-                    <option value="">不自动填充</option>
-                    {snapshot.records.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.id} - {r.title}
-                      </option>
-                    ))}
-                  </select>
-                  {selectedRecordId && (
-                    <button type="button" className="icon-btn" onClick={() => setSelectedRecordId('')} title="取消关联">
-                      <X size={14} />
-                    </button>
+                )}
+              </header>
+              {activeTemplateMeta.description && <p>{activeTemplateMeta.description}</p>}
+              {ready && (
+                <>
+                  {snapshot.records.length > 0 && (
+                    <label className="field">
+                      从业务记录填充
+                      <select value={selectedRecordId} disabled={loading} onChange={(e) => autofillFromRecord(e.target.value)}>
+                        <option value="">不关联记录</option>
+                        {snapshot.records.map((r) => <option key={r.id} value={r.id}>{r.title} · {r.id}</option>)}
+                      </select>
+                    </label>
                   )}
-                </div>
+                  <details className="draft-ai">
+                    <summary><WandSparkles size={15} />从材料提取变量</summary>
+                    <textarea value={templateInput} onChange={(e) => { setTemplateInput(e.target.value); setTemplateSaved(false) }}
+                      placeholder="粘贴当事人、事实、日期、金额等材料…" disabled={loading} rows={5} />
+                    {aiReady
+                      ? <button disabled={loading || !templateInput.trim()} onClick={askAiForTemplateValues}>AI 填变量</button>
+                      : <button onClick={onConfigureAi} disabled={!onConfigureAi}>配置 AI 服务</button>}
+                  </details>
+                  <div className="variable-heading">
+                    <h3>模板变量</h3><small>{missingTemplateVariables.length ? `待填写 ${missingTemplateVariables.length} 项` : '已填写完毕'}</small>
+                  </div>
+                  <div className="draft-variables">
+                    {activeTemplateMeta.variables.map((v) => {
+                      const Input = v.type === 'long_text' ? 'textarea' : 'input'
+                      return <label key={v.placeholder} className={v.type === 'long_text' ? 'field full' : 'field'}>
+                        {v.label}
+                        <Input value={templateValues[v.placeholder] || ''} disabled={loading}
+                          placeholder={v.description || v.placeholder} onChange={(e) => {
+                            const value = e.target.value
+                            setTemplateValues((current) => ({ ...current, [v.placeholder]: value }))
+                            clearOutput()
+                          }} />
+                      </label>
+                    })}
+                  </div>
+                  {preview && <section className="draft-preview"><h3>正文预览</h3><p>{preview}</p></section>}
+                </>
               )}
-              <div className="drafting-actions">
-                <button type="button" onClick={askAiForTemplateValues} disabled={loading || !activeTemplateMeta || activeTemplate?.status === 'needs_conversion'}>
-                  {loading ? <Loader2 size={15} className="spinning" /> : <WandSparkles size={15} />}
-                  AI 填变量
-                </button>
-                <button type="button" className="primary" onClick={() => generateTemplateDoc(templateValues)} disabled={loading || !activeTemplateMeta || activeTemplate?.status === 'needs_conversion'}>
-                  <Check size={15} /> 生成模板文书
-                </button>
-              </div>
-
-              <VariablePanel
-                variables={activeTemplateMeta?.variables ?? []}
-                values={templateValues}
-                onChange={(placeholder, value) => setTemplateValues((current) => ({ ...current, [placeholder]: value }))}
-                missingCount={missingTemplateVariables.length}
-              />
             </section>
           ) : (
-            <section className="drafting-composer glass-strong">
-              <div className="drafting-panel-heading">
-                <div>
-                  <h3>自由起草</h3>
-                  <span>
-                    默认模板：
-                    {defaultTemplate ? defaultTemplate.title : '内置基础版式'}
-                  </span>
-                </div>
-                {freeDraft?.status === 'drafted' ? (
-                  <button type="button" className="primary" onClick={exportFreeDraft}>
-                    <Download size={15} /> 导出 .docx
-                  </button>
-                ) : null}
-              </div>
-              <textarea
-                className="drafting-main-input"
-                value={freeInput}
-                onChange={(event) => setFreeInput(event.target.value)}
-                placeholder="描述文书类型、当事人、事实、诉求、风格要求。若已有草稿，直接输入修改意见。"
-              />
-              <div className="drafting-actions">
-                <button type="button" className="primary" onClick={generateFreeDraft} disabled={loading}>
-                  {loading ? <Loader2 size={15} className="spinning" /> : <Sparkles size={15} />}
-                  {freeDraft?.status === 'drafted' ? '生成修改版' : '生成初稿'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFreeDraft(null)
-                    setFreeHistory([])
-                    setFreeInput('')
-                    setNotice('已开始新的自由起草。')
-                  }}
-                >
-                  <Plus size={15} /> 新文书
-                </button>
-              </div>
-            </section>
+            <div className="draft-blank">
+              <FileText size={40} strokeWidth={1.3} />
+              <h2>{templates.length ? '选择模板开始起草' : '使用现有 Word 模板'}</h2>
+              <p>{templates.length ? '从左侧选择模板，按业务记录或手动填入变量。'
+                : '导入含有 {变量} 的 .docx 文件，或将一篇已有文书转成模板。'}</p>
+              <button onClick={() => changeMode('free')}>直接自由起草</button>
+            </div>
           )}
-
-          <DraftPreview freeDraft={freeDraft} templateMeta={activeTemplateMeta} templateValues={templateValues} mode={mode} />
-        </main>
-      </div>
-    </div>
-  )
-}
-
-function TemplateLibrary({
-  templates,
-  selectedId,
-  defaultTemplateId,
-  subView,
-  loading,
-  aiReady,
-  sourceFileName,
-  templateDir,
-  editTitle,
-  editDescription,
-  editCategory,
-  editVariables,
-  onUpload,
-  onImport,
-  onOpenDir,
-  onScan,
-  onSelect,
-  onDelete,
-  onSave,
-  onCancel,
-  onTitleChange,
-  onDescriptionChange,
-  onCategoryChange,
-  onUpdateVariable,
-  onRemoveVariable,
-  onAddVariable,
-}: {
-  templates: TemplateListItem[]
-  selectedId: string
-  defaultTemplateId: string
-  subView: TemplateSubView
-  loading: boolean
-  aiReady: boolean
-  sourceFileName: string
-  templateDir: string
-  editTitle: string
-  editDescription: string
-  editCategory: string
-  editVariables: TemplateVariable[]
-  onUpload: () => void
-  onImport: () => void
-  onOpenDir: () => void
-  onScan: () => void
-  onSelect: (template: TemplateListItem) => void
-  onDelete: (id: string) => void
-  onSave: () => void
-  onCancel: () => void
-  onTitleChange: (value: string) => void
-  onDescriptionChange: (value: string) => void
-  onCategoryChange: (value: string) => void
-  onUpdateVariable: (index: number, field: keyof TemplateVariable, value: string) => void
-  onRemoveVariable: (index: number) => void
-  onAddVariable: () => void
-}) {
-  if (subView === 'review') {
-    return (
-      <div className="template-review">
-        <div className="drafting-panel-heading compact">
-          <div>
-            <h3>确认模板变量</h3>
-            <span>{sourceFileName}</span>
-          </div>
-          <button type="button" className="icon-btn" onClick={onCancel}>
-            <X size={14} />
-          </button>
-        </div>
-        <label className="field">
-          模板标题
-          <input value={editTitle} onChange={(event) => onTitleChange(event.target.value)} />
-        </label>
-        <label className="field">
-          模板描述
-          <input value={editDescription} onChange={(event) => onDescriptionChange(event.target.value)} />
-        </label>
-        <label className="field">
-          分类
-          <select value={editCategory} onChange={(event) => onCategoryChange(event.target.value)}>
-            <option value="">请选择</option>
-            <option value="诉讼">诉讼</option>
-            <option value="非诉">非诉</option>
-            <option value="合同">合同</option>
-            <option value="其他">其他</option>
-          </select>
-        </label>
-        <div className="template-variable-list">
-          {editVariables.map((variable, index) => (
-            <article key={`${variable.placeholder}-${index}`} className="template-variable-row">
-              <input value={variable.placeholder} onChange={(event) => onUpdateVariable(index, 'placeholder', event.target.value)} />
-              <input value={variable.label} onChange={(event) => onUpdateVariable(index, 'label', event.target.value)} />
-              <select value={variable.type} onChange={(event) => onUpdateVariable(index, 'type', event.target.value)}>
-                <option value="text">文本</option>
-                <option value="date">日期</option>
-                <option value="money">金额</option>
-                <option value="number">数字</option>
-                <option value="long_text">长文本</option>
-              </select>
-              <button type="button" className="icon-btn" onClick={() => onRemoveVariable(index)}>
-                <Trash2 size={13} />
-              </button>
-            </article>
-          ))}
-        </div>
-        <div className="drafting-actions stacked">
-          <button type="button" onClick={onAddVariable}>
-            <Plus size={14} /> 添加变量
-          </button>
-          <button type="button" className="primary" onClick={onSave} disabled={loading}>
-            <Save size={14} /> 保存模板
-          </button>
-        </div>
-      </div>
-    )
-  }
-
-  return (
-    <>
-      <div className="drafting-panel-heading compact">
-        <div>
-          <h3>模板库</h3>
-          <span>{templates.length} 个模板</span>
-        </div>
-        <button type="button" onClick={onUpload} disabled={loading || !aiReady}>
-          <WandSparkles size={14} /> AI 转模板
-        </button>
-      </div>
-      <div className="template-dir-card">
-        <span>本地模板文件夹</span>
-        <code title={templateDir}>{templateDir || '正在读取模板目录...'}</code>
-        <div className="template-dir-actions">
-          <button type="button" onClick={onOpenDir} disabled={loading}>
-            <FolderOpen size={14} /> 打开
-          </button>
-          <button type="button" onClick={onScan} disabled={loading}>
-            <RefreshCw size={14} className={loading ? 'spinning' : ''} /> 扫描
-          </button>
-          <button type="button" onClick={onImport} disabled={loading}>
-            <Upload size={14} /> 导入
-          </button>
-        </div>
-      </div>
-      {!aiReady ? <p className="glass-help">AI 转模板需要先配置 AI；已有占位符的 .docx 可直接放入本地模板文件夹后扫描。</p> : null}
-      {templates.length === 0 ? (
-        <div className="drafting-empty">
-          <FileText size={42} strokeWidth={1.4} />
-          <strong>暂无模板</strong>
-          <span>把 .docx 放入本地模板文件夹后点击扫描，或用 AI 转模板生成变量。</span>
         </div>
       ) : (
-        <div className="template-list">
-          {templates.map((template) => (
-            <article key={template.id} className={selectedId === template.id ? 'active' : ''}>
-              <button type="button" className="template-select" onClick={() => onSelect(template)}>
-                <strong>{template.title}</strong>
-                <span>
-                  {template.category || '未分类'} · {template.variableCount} 个变量
-                  {defaultTemplateId === template.id ? ' · 自由起草默认' : ''}
-                </span>
-                <small>{templateStatusLabel(template)}</small>
-              </button>
-              <button type="button" className="icon-btn" onClick={() => onDelete(template.id)} title="删除模板">
-                <Trash2 size={13} />
-              </button>
-            </article>
-          ))}
+        <div className="drafter-grid free">
+          <section className="draft-instructions">
+            <h2>{freeDraft?.status === 'drafted' ? '修改意见' : '起草要求'}</h2>
+            <textarea aria-label="起草要求" value={freeInput} rows={12} disabled={loading} onChange={(e) => setFreeInput(e.target.value)}
+              placeholder={freeDraft ? '补充事实或说明需要修改的地方…' : '描述文书类型、当事人、事实及诉求…'} />
+            <p>导出版式 · {defaultTemplate?.title || '内置基础版式'}</p>
+            {aiReady
+              ? <button className="primary" onClick={generateFreeDraft} disabled={!freeInput.trim() || loading}>
+                  <Sparkles size={15} />{freeDraft?.status === 'drafted' ? '生成修改版' : '生成初稿'}</button>
+              : <button onClick={onConfigureAi} disabled={!onConfigureAi}>配置 AI 服务</button>}
+          </section>
+          {freeDraft ? (
+            <section className="draft-composer">
+              {freeDraft.status === 'need_more_info' ? (
+                <>
+                  <h2>请补充以下信息</h2>
+                  {freeDraft.questions.map((q) => <p key={q}>{q}</p>)}
+                </>
+              ) : (
+                <>
+                  <header>
+                    <h2>{freeDraft.draftTitle || freeDraft.documentType || '法律文书草稿'}</h2>
+                    <button onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(freeDraft.draftBody)
+                        setStatus('已复制正文。')
+                      } catch {
+                        setNotice('无法访问剪贴板，请选中正文复制。')
+                      }
+                    }}><Copy size={15} />复制</button>
+                    <button className="primary" disabled={loading} onClick={exportFreeDraft}><Download size={15} />导出 Word</button>
+                  </header>
+                  <small>{freeDraft.draftBody.replace(/\s/g, '').length} 字 · {freeDraft.draftBody.split(/\r?\n/).filter(Boolean).length} 段</small>
+                  <div className="draft-preview"><p>{freeDraft.draftBody}</p></div>
+                  {freeDraft.riskNotes.length > 0 && (
+                    <aside className="draft-risks">
+                      <h3>复核提示</h3>
+                      {freeDraft.riskNotes.map((n) => <p key={n}>{n}</p>)}
+                    </aside>
+                  )}
+                </>
+              )}
+            </section>
+          ) : (
+            <div className="draft-blank">
+              <FileText size={40} strokeWidth={1.3} />
+              <h2>文书预览</h2>
+              <p>生成后可继续补充事实、修改内容，或导出 Word。</p>
+            </div>
+          )}
         </div>
       )}
-    </>
-  )
-}
-
-function VariablePanel({
-  variables,
-  values,
-  missingCount,
-  onChange,
-}: {
-  variables: TemplateVariable[]
-  values: Record<string, string>
-  missingCount: number
-  onChange: (placeholder: string, value: string) => void
-}) {
-  if (variables.length === 0) {
-    return <div className="drafting-empty compact">当前模板没有变量，可直接生成。</div>
-  }
-
-  return (
-    <div className="variable-panel">
-      <div className="drafting-panel-heading compact">
-        <div>
-          <h3>模板变量</h3>
-          <span>{missingCount > 0 ? `还缺 ${missingCount} 项` : '变量已齐备'}</span>
-        </div>
-      </div>
-      <div className="variable-grid">
-        {variables.map((variable) => (
-          <label key={variable.placeholder} className="field">
-            {variable.label}
-            <input
-              value={values[variable.placeholder] ?? ''}
-              onChange={(event) => onChange(variable.placeholder, event.target.value)}
-              placeholder={variable.description || variable.placeholder}
-            />
-          </label>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function DraftPreview({
-  mode,
-  freeDraft,
-  templateMeta,
-  templateValues,
-}: {
-  mode: DraftMode
-  freeDraft: NormalizedFreeDraftResult | null
-  templateMeta: TemplateMetadata | null
-  templateValues: Record<string, string>
-}) {
-  const templateSummary = templateMeta?.variables
-    .filter((variable) => templateValues[variable.placeholder])
-    .map((variable) => `${variable.label}: ${templateValues[variable.placeholder]}`)
-
-  return (
-    <section className="drafting-preview glass-panel">
-      <div className="drafting-panel-heading compact">
-        <div>
-          <h3>文书预览</h3>
-          <span>{mode === 'template' ? '模板变量与生成状态' : '自由起草草稿'}</span>
-        </div>
-        <RefreshCw size={15} />
-      </div>
-
-      {mode === 'template' ? (
-        templateSummary?.length ? (
-          <div className="draft-preview-paper">
-            <h4>{templateMeta?.title}</h4>
-            {templateSummary.map((line) => <p key={line}>{line}</p>)}
-          </div>
-        ) : (
-          <div className="drafting-empty compact">选择模板并填写变量后，这里会显示摘要。</div>
-        )
-      ) : freeDraft?.status === 'need_more_info' ? (
-        <div className="draft-preview-paper">
-          <h4>需要补充信息</h4>
-          {freeDraft.questions.map((question) => <p key={question}>{question}</p>)}
-        </div>
-      ) : freeDraft?.draftBody ? (
-        <div className="draft-preview-paper">
-          <h4>{freeDraft.draftTitle || freeDraft.documentType || '法律文书草稿'}</h4>
-          {freeDraft.draftBody.split(/\r?\n/).map((line, index) => (
-            <p key={`${line}-${index}`}>{line || '\u00A0'}</p>
-          ))}
-          {freeDraft.riskNotes.length > 0 ? (
-            <aside>
-              <strong>复核提示</strong>
-              {freeDraft.riskNotes.map((note) => <span key={note}>{note}</span>)}
-            </aside>
-          ) : null}
-          <DraftOperationBar draftBody={freeDraft.draftBody} />
-        </div>
-      ) : (
-        <div className="drafting-empty compact">生成初稿后，这里会显示完整正文。</div>
-      )}
-    </section>
-  )
-}
-
-function DraftOperationBar({ draftBody }: { draftBody: string }) {
-  const [copied, setCopied] = useState(false)
-
-  const stats = useMemo(() => {
-    const chars = draftBody.replace(/\s/g, '').length
-    const paragraphs = draftBody.split(/\r?\n/).filter((line) => line.trim()).length
-    const readingMinutes = Math.max(1, Math.ceil(chars / 400))
-    return { chars, paragraphs, readingMinutes }
-  }, [draftBody])
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(draftBody)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch {
-      /* clipboard not available */
-    }
-  }
-
-  return (
-    <div className="draft-operation-bar">
-      <div className="draft-stats">
-        <span>字数 <strong>{stats.chars}</strong></span>
-        <span>段落 <strong>{stats.paragraphs}</strong></span>
-        <span>预计阅读 <strong>{stats.readingMinutes} 分钟</strong></span>
-      </div>
-      <button type="button" className="ghost" onClick={handleCopy}>
-        {copied ? <Check size={14} /> : <Copy size={14} />}
-        {copied ? '已复制' : '复制全文'}
-      </button>
     </div>
   )
 }

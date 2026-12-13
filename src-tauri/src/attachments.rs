@@ -18,23 +18,29 @@ pub struct AttachmentEntry {
 /// 计算给定记录的附件目录：
 ///   `<dir>/index.md`   →  `<dir>/attachments`
 ///   `<dir>/<id>.md`    →  `<dir>/<id>-attachments`
-fn resolve_attachments_dir(workspace_root: &Path, record_path: &str) -> PathBuf {
-    let rel = Path::new(record_path);
-    let abs = workspace_root.join(rel);
+///
+/// record_path 必须是工作区内的相对路径（拒绝绝对路径与 `..`），
+/// 防止附件目录被解析到工作区之外。
+pub(crate) fn resolve_attachments_dir(workspace_root: &Path, record_path: &str) -> AppResult<PathBuf> {
+    let abs = crate::workspace::safe_join_relative(workspace_root, record_path.trim())?;
     let parent = abs.parent().unwrap_or(workspace_root).to_path_buf();
     let file_name = abs.file_name().and_then(|s| s.to_str()).unwrap_or("");
     let stem = abs.file_stem().and_then(|s| s.to_str()).unwrap_or("record");
-    if file_name == "index.md" {
+    let dir = if file_name == "index.md" {
         parent.join("attachments")
     } else {
         parent.join(format!("{}-attachments", stem))
+    };
+    if dir.is_symlink() {
+        return Err("附件目录不能是符号链接。".into());
     }
+    Ok(dir)
 }
 
 #[tauri::command]
 pub fn record_attachments_dir(workspace_path: String, record_path: String) -> AppResult<String> {
     let root = crate::normalize_workspace_path_public(&workspace_path)?;
-    let dir = resolve_attachments_dir(&root, &record_path);
+    let dir = resolve_attachments_dir(&root, &record_path)?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir.to_string_lossy().to_string())
 }
@@ -45,7 +51,7 @@ pub fn list_attachments(
     record_path: String,
 ) -> AppResult<Vec<AttachmentEntry>> {
     let root = crate::normalize_workspace_path_public(&workspace_path)?;
-    let dir = resolve_attachments_dir(&root, &record_path);
+    let dir = resolve_attachments_dir(&root, &record_path)?;
     if !dir.exists() {
         return Ok(Vec::new());
     }
@@ -90,7 +96,7 @@ pub fn add_attachments(
     src_paths: Vec<String>,
 ) -> AppResult<Vec<String>> {
     let root = crate::normalize_workspace_path_public(&workspace_path)?;
-    let dir = resolve_attachments_dir(&root, &record_path);
+    let dir = resolve_attachments_dir(&root, &record_path)?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let mut copied = Vec::new();
     for src in src_paths {
@@ -123,7 +129,7 @@ pub fn add_attachments(
                 }
                 idx += 1;
                 if idx > 999 {
-                    break;
+                    return Err("重名附件过多，未覆盖原件。".into());
                 }
             }
         }
@@ -140,7 +146,7 @@ pub fn delete_attachment(
     name: String,
 ) -> AppResult<()> {
     let root = crate::normalize_workspace_path_public(&workspace_path)?;
-    let dir = resolve_attachments_dir(&root, &record_path);
+    let dir = resolve_attachments_dir(&root, &record_path)?;
     let target = dir.join(&name);
     if !target.exists() {
         return Err("附件不存在".into());

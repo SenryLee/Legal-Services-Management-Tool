@@ -7,21 +7,34 @@ import {
   type WorkspaceSnapshot,
 } from '../domain'
 import { isTauri } from './app-state'
-import { loadDemo, saveDemo } from './workspace'
+import { appendLinkedCalendarEvents, demoId, loadDemo, saveDemo } from './workspace'
+import { mergeChanges, type RecordChanges } from './changes'
+
+export const getRecordDetail = async (workspacePath: string, record: RecordSummary) =>
+  isTauri() ? invoke<RecordSummary>('get_record_detail', { workspacePath, recordPath: record.path }) : record
+
+export async function refreshChanges(workspacePath: string) {
+  return invoke<WorkspaceSnapshot | RecordChanges | null>('refresh_workspace', { workspacePath })
+}
+
+export async function searchBodies(workspacePath: string, query: string) {
+  return invoke<string[]>('search_record_bodies', { workspacePath, query })
+}
 
 export const createRecord = async (
-  workspacePath: string,
+  base: WorkspaceSnapshot,
   moduleKey: ModuleKey,
   fields: Record<string, unknown>,
   body: string,
 ): Promise<WorkspaceSnapshot> => {
+  const workspacePath = base.workspacePath
   if (isTauri()) {
-    return invoke<WorkspaceSnapshot>('create_record', {
+    return mergeChanges(base, await invoke<RecordChanges>('create_record', {
       workspacePath,
       moduleKey,
       fields,
       body,
-    })
+    }))
   }
 
   const snapshot = loadDemo(workspacePath)
@@ -34,9 +47,8 @@ export const createRecord = async (
     conflict_check: 'CHK',
     calendar_event: 'CAL',
   }
-  const next = snapshot.records.filter((item) => item.module === moduleKey).length + 1
   const date = dateFromFields(fields)
-  const id = `${prefix[moduleKey]}-${date.slice(0, 4)}-${String(next).padStart(4, '0')}`
+  const id = demoId(snapshot, prefix[moduleKey], date.slice(0, 4))
   const title = String(fields.title ?? fields.name ?? fields.client_name ?? id)
 
   snapshot.records.unshift({
@@ -45,7 +57,7 @@ export const createRecord = async (
     title,
     date,
     status: String(fields.status ?? fields.invoice_status ?? fields.conclusion ?? ''),
-    fields,
+    fields: { ...fields, id, title, module: moduleKey },
     body,
     path: `demo://${moduleKey}/${id}.md`,
   })
@@ -55,20 +67,23 @@ export const createRecord = async (
 }
 
 export const updateRecord = async (
-  workspacePath: string,
+  base: WorkspaceSnapshot,
   recordPath: string,
   moduleKey: ModuleKey,
   fields: Record<string, unknown>,
   body: string,
+  expectedRevision?: string,
 ): Promise<WorkspaceSnapshot> => {
+  const workspacePath = base.workspacePath
   if (isTauri()) {
-    return invoke<WorkspaceSnapshot>('update_record', {
+    return mergeChanges(base, await invoke<RecordChanges>('update_record', {
       workspacePath,
       recordPath,
       moduleKey,
       fields,
       body,
-    })
+      expectedRevision,
+    }))
   }
 
   const snapshot = loadDemo(workspacePath)
@@ -95,72 +110,9 @@ export const updateRecord = async (
     fields: nextFields,
     body,
   }
+  appendLinkedCalendarEvents(snapshot, moduleKey, id, title, nextFields)
   saveDemo(snapshot)
   return snapshot
-}
-
-const appendLinkedCalendarEvents = (
-  snapshot: WorkspaceSnapshot,
-  moduleKey: ModuleKey,
-  sourceId: string,
-  title: string,
-  fields: Record<string, unknown>,
-) => {
-  if (moduleKey !== 'litigation') return
-
-  const events: Array<{ title: string; eventType: string; date?: unknown; status?: string; body: string }> = [
-    {
-      title: `${title} · 开庭`,
-      eventType: '开庭',
-      date: fields.hearing_date,
-      status: '待处理',
-      body: `由诉讼案件 ${sourceId} 自动生成。`,
-    },
-    {
-      title: `${title} · 关键期限`,
-      eventType: '期限',
-      date: fields.limitation_deadline,
-      status: '待处理',
-      body: `由诉讼案件 ${sourceId} 的关键期限自动生成。`,
-    },
-    {
-      title: String(fields.next_task || `${title} · 下一步任务`),
-      eventType: '任务',
-      date: fields.next_task_due,
-      status: '待处理',
-      body: `由诉讼案件 ${sourceId} 的任务安排自动生成。`,
-    },
-  ]
-
-  const existingCount = snapshot.records.filter((item) => item.module === 'calendar_event').length
-  let offset = 0
-  for (const event of events) {
-    const date = typeof event.date === 'string' ? event.date : ''
-    if (!date || date.length < 7) continue
-    offset += 1
-    const year = date.slice(0, 4)
-    const id = `CAL-${year}-${String(existingCount + offset).padStart(4, '0')}`
-    snapshot.records.unshift({
-      id,
-      module: 'calendar_event',
-      title: event.title,
-      date,
-      status: event.status,
-      fields: {
-        id,
-        module: 'calendar_event',
-        title: event.title,
-        event_type: event.eventType,
-        date,
-        time: '',
-        related_matter: title,
-        source_record_id: sourceId,
-        status: event.status,
-      },
-      body: event.body,
-      path: `demo://calendar_event/${id}.md`,
-    })
-  }
 }
 
 // DEPRECATED: not currently used; superseded by analyzeClientConflicts.
@@ -207,20 +159,36 @@ export const localConflictCheck = (records: RecordSummary[], terms: string[]): C
   return hits
 }
 
-export const deleteRecord = async (
-  workspacePath: string,
-  recordPath: string,
-): Promise<WorkspaceSnapshot> => {
+export async function deleteRecord(base: WorkspaceSnapshot, recordPath: string, expectedRevision?: string) {
+  const { workspacePath } = base
   if (isTauri()) {
-    return invoke<WorkspaceSnapshot>('delete_record', { workspacePath, recordPath })
+    return mergeChanges(base, await invoke<RecordChanges>('delete_record', { workspacePath, recordPath, expectedRevision }))
   }
-
   const snapshot = loadDemo(workspacePath)
-  const index = snapshot.records.findIndex((item) => item.path === recordPath)
-  if (index >= 0) {
-    snapshot.records.splice(index, 1)
-  }
+  const selected = snapshot.records.find(item => item.path === recordPath)
+  if (!selected) throw new Error('记录已不存在')
+  const removed = snapshot.records.filter(r => r === selected || r.fields.source_record_id === selected.id)
+  const trashId = crypto.randomUUID()
+  localStorage.setItem('legalbiz-trash:' + workspacePath + ':' + trashId, JSON.stringify(removed))
+  snapshot.records = snapshot.records.filter(r => !removed.includes(r))
   saveDemo(snapshot)
+  return { ...snapshot, trashId }
+}
+
+export async function restoreRecord(base: WorkspaceSnapshot, trashId: string) {
+  const { workspacePath } = base
+  if (isTauri()) {
+    return mergeChanges(base, await invoke<RecordChanges>('restore_record', { workspacePath, trashId }))
+  }
+  const key = 'legalbiz-trash:' + workspacePath + ':' + trashId
+  const content = localStorage.getItem(key)
+  if (!content) throw new Error('记录已恢复或不存在')
+  const restored: RecordSummary[] = JSON.parse(content)
+  const snapshot = loadDemo(workspacePath)
+  if (restored.some(r => snapshot.records.some(item => item.id === r.id))) throw new Error('编号已存在，无法恢复')
+  snapshot.records.unshift(...restored)
+  saveDemo(snapshot)
+  localStorage.removeItem(key)
   return snapshot
 }
 
@@ -240,4 +208,20 @@ export const generateLedgerSnapshot = async (
 
   const rows = records.filter((item) => item.module === ledgerType && item.date?.startsWith(month))
   return `demo://ledgers/${month}-${ledgerType}.md (${rows.length} 条)`
+}
+
+export interface TrashEntry {
+  trashId: string
+  title: string
+  id: string
+}
+
+export async function listTrash(workspacePath: string): Promise<TrashEntry[]> {
+  if (isTauri()) return invoke('list_trash', { workspacePath })
+  const prefix = 'legalbiz-trash:' + workspacePath + ':'
+  return Object.keys(localStorage).filter(key => key.startsWith(prefix)).map(key => {
+    const records = JSON.parse(localStorage.getItem(key)!) as RecordSummary[]
+    const main = records.find(item => !item.fields.source_record_id) ?? records[0]
+    return { id: main.id, title: main.title, trashId: key.slice(prefix.length) }
+  })
 }

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 
 type AppResult<T> = Result<T, String>;
@@ -97,7 +97,12 @@ fn next_template_id(dir: &PathBuf) -> AppResult<String> {
     let mut max_id = 0u32;
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().to_string();
+            let name = entry
+                .path()
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
             if let Some(num_str) = name.strip_prefix("tpl-").and_then(|s| s.split('-').next()) {
                 if let Ok(n) = num_str.parse::<u32>() {
                     max_id = max_id.max(n);
@@ -345,6 +350,27 @@ fn list_templates_in_dir(dir: &PathBuf) -> AppResult<Vec<TemplateListItem>> {
 // Tauri commands
 // ---------------------------------------------------------------------------
 
+fn validate_template_id(id: &str) -> AppResult<()> {
+    if id.trim().is_empty() || id.contains(['/', '\\', ':', '\0']) || matches!(id, "." | "..") {
+        return Err("模板编号无效。".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn drafting_read_metadata(workspace_path: String, template_id: String) -> AppResult<String> {
+    validate_template_id(&template_id)?;
+    let dir = templates_dir(&workspace_path)?;
+    let path = crate::workspace::safe_join_relative(&dir, &format!("{template_id}.json"))?;
+    let raw = fs::read_to_string(&path).map_err(|e| format!("无法读取模板配置：{e}"))?;
+    let metadata: TemplateMetadata =
+        serde_json::from_str(&raw).map_err(|e| format!("模板配置无效：{e}"))?;
+    if metadata.id != template_id {
+        return Err("模板文件与编号不匹配。".into());
+    }
+    Ok(raw)
+}
+
 /// Read a .docx file and return its base64-encoded content.
 #[tauri::command]
 pub fn drafting_read_docx(path: String) -> AppResult<String> {
@@ -478,7 +504,7 @@ pub fn drafting_sync_templates(workspace_path: String) -> AppResult<TemplateSync
                 meta.status = status;
                 meta.updated_at = now_label();
                 let json = serde_json::to_string_pretty(&meta).map_err(|e| e.to_string())?;
-                fs::write(&meta_path, json).map_err(|e| e.to_string())?;
+                crate::workspace::atomic_write(&meta_path, json)?;
                 updated += 1;
             }
             if meta.variables.is_empty() {
@@ -492,7 +518,7 @@ pub fn drafting_sync_templates(workspace_path: String) -> AppResult<TemplateSync
             incompatible += 1;
         }
         let json = serde_json::to_string_pretty(&meta).map_err(|e| e.to_string())?;
-        fs::write(&meta_path, json).map_err(|e| e.to_string())?;
+        crate::workspace::atomic_write(&meta_path, json)?;
         added += 1;
     }
 
@@ -520,6 +546,7 @@ pub fn drafting_save_template(
         metadata.id.clone()
     };
 
+    validate_template_id(&id)?;
     let mut meta = metadata.clone();
     meta.id = id.clone();
     if meta.status.trim().is_empty() {
@@ -533,11 +560,13 @@ pub fn drafting_save_template(
         .decode(&docx_base64)
         .map_err(|e| format!("base64 解码失败：{}", e))?;
     let docx_path = dir.join(format!("{}.docx", id));
-    fs::write(&docx_path, bytes).map_err(|e| e.to_string())?;
-
     let meta_path = dir.join(format!("{}.json", id));
+    if docx_path.exists() || meta_path.exists() {
+        return Err("同名模板已存在，未覆盖原文件。".into());
+    }
+    crate::workspace::atomic_write(&docx_path, bytes)?;
     let json = serde_json::to_string_pretty(&meta).map_err(|e| e.to_string())?;
-    fs::write(&meta_path, json).map_err(|e| e.to_string())?;
+    crate::workspace::atomic_write(&meta_path, json)?;
 
     Ok(TemplateListItem {
         id: meta.id.clone(),
@@ -558,6 +587,7 @@ pub fn drafting_save_template(
 #[tauri::command]
 pub fn drafting_delete_template(workspace_path: String, template_id: String) -> AppResult<()> {
     let dir = templates_dir(&workspace_path)?;
+    validate_template_id(&template_id)?;
     let docx_path = dir.join(format!("{}.docx", template_id));
     let meta_path = dir.join(format!("{}.json", template_id));
 
@@ -577,6 +607,7 @@ pub fn drafting_update_metadata(
     mut metadata: TemplateMetadata,
 ) -> AppResult<TemplateListItem> {
     let dir = templates_dir(&workspace_path)?;
+    validate_template_id(&metadata.id)?;
     let meta_path = dir.join(format!("{}.json", metadata.id));
     let docx_path = dir.join(format!("{}.docx", metadata.id));
 
@@ -591,7 +622,7 @@ pub fn drafting_update_metadata(
     metadata.updated_at = now_label();
 
     let json = serde_json::to_string_pretty(&metadata).map_err(|e| e.to_string())?;
-    fs::write(&meta_path, json).map_err(|e| e.to_string())?;
+    crate::workspace::atomic_write(&meta_path, json)?;
 
     Ok(TemplateListItem {
         id: metadata.id.clone(),
@@ -625,30 +656,47 @@ pub fn drafting_save_draft(
 
     let root = crate::normalize_workspace_path_public(&workspace_path)?;
     let date_label = chrono::Local::now().format("%Y%m%d").to_string();
-    let file_name = format!("{}-{}.docx", draft_name, date_label);
-
-    let target_dir = if let Some(ref record_id) = related_record_id {
-        let year = &date_label[..4];
-        let matter_dir = root.join("matters").join(year).join(record_id);
-        if matter_dir.exists() {
-            matter_dir.join("drafts")
-        } else {
-            root.join("drafts")
-        }
-    } else {
-        root.join("drafts")
-    };
-
+    let name = draft_name.trim().replace(
+        [
+            '/', '\\', ':', '*', '?', '"', '<', '>', '|', '\n', '\r', '\0',
+        ],
+        "_",
+    );
+    if name.is_empty() {
+        return Err("草稿名称不能为空。".into());
+    }
+    let target_dir = crate::notes::related_dir(
+        &root,
+        related_record_id.as_deref(),
+        None,
+        "drafts",
+        "drafts",
+    )?;
     fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
-    let target_path = target_dir.join(&file_name);
-    fs::write(&target_path, bytes).map_err(|e| e.to_string())?;
-
-    let relative = target_path
-        .strip_prefix(&root)
-        .unwrap_or(&target_path)
-        .to_string_lossy()
-        .to_string();
-    Ok(relative)
+    for n in 0..=999 {
+        let suffix = if n == 0 {
+            String::new()
+        } else {
+            format!("-{n}")
+        };
+        let path = target_dir.join(format!("{name}-{date_label}{suffix}.docx"));
+        let mut file = match fs::File::create_new(&path) {
+            Ok(f) => f,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        };
+        if let Err(e) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
+            drop(file);
+            let _ = fs::remove_file(path);
+            return Err(e.to_string());
+        }
+        return Ok(path
+            .strip_prefix(&root)
+            .map_err(|e| e.to_string())?
+            .to_string_lossy()
+            .replace('\\', "/"));
+    }
+    Err("同名草稿过多，未覆盖原文件。".into())
 }
 
 #[cfg(test)]

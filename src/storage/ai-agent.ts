@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { AISettings } from '../domain'
+import { confirmAiRequest, loadAiSettings } from './ai'
 
 /** AI chat message (mirrors Rust ChatMessage). */
 export interface ChatMessage {
@@ -88,8 +89,9 @@ export async function aiAgentChat(
   tools: ToolDefinition[],
   toolChoice?: string,
 ): Promise<AgentChatResult> {
+  await confirmAiRequest(settings, '将发送对话历史、工具定义和本次指令。')
   return invoke<AgentChatResult>('ai_agent_chat', {
-    settings,
+    settings: { ...settings, apiKey: '' },
     messages,
     tools,
     toolChoice: toolChoice ?? null,
@@ -101,6 +103,7 @@ export async function aiAgentChat(
 // ---------------------------------------------------------------------------
 
 export async function runAgent(
+  workspaceRoot: string,
   messages: ChatMessage[],
   tools: ToolDefinition[],
   options?: {
@@ -109,8 +112,9 @@ export async function runAgent(
     requireConfirmation?: boolean
   },
 ): Promise<AgentRunResult> {
+  await confirmAiRequest(await loadAiSettings(), '将发送对话、工具定义及本次任务中获准读取的内容。')
   return invoke<AgentRunResult>('ai_agent_run', {
-    workspaceRoot: '',
+    workspaceRoot,
     messages,
     tools,
     systemPrompt: options?.systemPrompt ?? null,
@@ -134,22 +138,25 @@ export async function confirmAgentActions(
 // ---------------------------------------------------------------------------
 
 export async function scanAndArchive(
+  workspaceRoot: string,
   caseRoot: string,
   moduleType: 'litigation' | 'non_litigation',
 ): Promise<ArchiveScanResult> {
+  await confirmAiRequest(await loadAiSettings(), `将读取案件目录「${caseRoot}」并发送案件信息、文件名及文件内容摘要。`)
   return invoke<ArchiveScanResult>('ai_archive_scan', {
-    workspaceRoot: '',
+    workspaceRoot,
     caseRoot,
     moduleType,
   })
 }
 
 export async function executeArchivePlan(
+  workspaceRoot: string,
   caseRoot: string,
   actions: ArchiveAction[],
 ): Promise<ArchiveExecuteResult> {
   return invoke<ArchiveExecuteResult>('ai_archive_execute', {
-    workspaceRoot: '',
+    workspaceRoot,
     caseRoot,
     actions,
   })

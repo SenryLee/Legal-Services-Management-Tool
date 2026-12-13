@@ -1,0 +1,1676 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-zcode-design>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>法律人业务管理系统 · 改版原型 V1（示例数据）</title>
+<style>
+:root{
+  --ink:#1c2927;--muted:#5f6d68;--faint:#66736e;--line:#e3e8e5;--paper:#fff;--soft:#f4f7f5;--bg:#edf1ee;
+  --accent:#116958;--accent-soft:#e4f1ec;--accent-ink:#0b5144;
+  --danger:#b5412f;--danger-soft:#fbece8;--warn:#8a5a12;--warn-soft:#fbf1df;--warn-line:#f0dcb4;--info:#3d5f8a;--info-soft:#ebf1f8;
+  --font-ui:"PingFang SC","Microsoft YaHei UI","Noto Sans CJK SC","Helvetica Neue",Arial,sans-serif;
+  --font-display:"Songti SC","STSong","Source Han Serif SC","Noto Serif CJK SC","SimSun",serif;
+  --r-s:6px;--r-m:10px;--r-l:14px;
+  --sh-1:0 1px 2px rgba(20,45,39,.08);--sh-2:0 8px 28px rgba(20,45,39,.12);
+  --ease:cubic-bezier(.2,0,0,1);--t-fast:100ms;--t-base:150ms;--t-enter:220ms;
+  --side-w:264px;--tree-w:236px;--assist-w:392px;
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font:14px/1.55 var(--font-ui);color:var(--ink);background:var(--paper);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+h1,h2,h3,h4,p,ul,ol,figure,dl,dd{margin:0}
+ul,ol{padding:0;list-style:none}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0;text-align:inherit}
+svg{flex:none;display:block}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+::selection{background:#cde9df}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* 控件 */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:14px;font-weight:500;white-space:nowrap;transition:background var(--t-fast) var(--ease),border-color var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+.btn:hover:not(:disabled){background:var(--soft);border-color:#c9d3ce}
+.btn:active:not(:disabled){background:var(--accent-soft);border-color:#b9c4bf}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn-primary:hover:not(:disabled){background:var(--accent-ink);border-color:var(--accent-ink)}
+.btn-primary:active:not(:disabled){background:#0a463a;border-color:#0a463a}
+.btn-ghost{border-color:transparent;background:transparent;color:var(--muted)}
+.btn-ghost:hover:not(:disabled){background:rgba(28,41,39,.06);color:var(--ink)}
+.btn-sm{height:30px;padding:0 10px;font-size:13px;border-radius:7px}
+.iconbtn{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:7px;color:var(--muted);flex:none;transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+.iconbtn:hover:not(:disabled){background:rgba(28,41,39,.07);color:var(--ink)}
+.iconbtn:active:not(:disabled){background:rgba(28,41,39,.14)}
+.iconbtn[aria-pressed=true]{background:var(--paper);color:var(--ink);box-shadow:var(--sh-1)}
+.iconbtn:disabled{opacity:.4;cursor:not-allowed}
+.inp,.sel{width:100%;min-width:0;height:36px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:14px;outline:0;transition:border-color var(--t-fast) var(--ease),box-shadow var(--t-fast) var(--ease)}
+.ta{width:100%;min-width:0;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:14px;line-height:1.6;resize:vertical;min-height:84px;outline:0}
+.inp:focus,.sel:focus,.ta:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(17,105,88,.13)}
+.inp::placeholder,.ta::placeholder{color:var(--faint)}
+.sel{appearance:none;padding-right:30px;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%235f6d68' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");background-repeat:no-repeat;background-position:right 10px center}
+.inp-sm,.sel-sm{height:30px;font-size:13px;border-radius:7px}
+.tag{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:6px;font-size:12px;letter-spacing:.02em;white-space:nowrap}
+.tag-warn{background:var(--warn-soft);color:var(--warn)}
+.tag-danger{background:var(--danger-soft);color:var(--danger)}
+.tag-info{background:var(--info-soft);color:var(--info)}
+.tag-soft{background:var(--soft);color:var(--muted)}
+.tag-ok{background:var(--accent-soft);color:var(--accent-ink)}
+.chip{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:13px;color:var(--ink);white-space:nowrap;transition:background var(--t-fast) var(--ease),border-color var(--t-fast) var(--ease)}
+.chip:hover:not(:disabled){background:var(--soft);border-color:#c9d3ce}
+.chip:active:not(:disabled){background:var(--accent-soft);border-color:var(--accent)}
+.chip svg{color:var(--muted)}
+.chip-add{color:var(--muted)}
+.link{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line);transition:text-decoration-color var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+.link:hover{text-decoration-color:currentColor}
+.muted{color:var(--muted)}
+
+/* 外壳 */
+.app{height:100dvh}
+.shell{display:grid;grid-template-columns:var(--side-w) minmax(0,1fr);height:100%}
+.side{display:flex;flex-direction:column;min-height:0;padding:14px 12px 10px;background:var(--bg);border-right:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 8px 12px;font-size:14px;font-weight:600;letter-spacing:.02em}
+.seal{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:var(--accent);color:#fff}
+.ws-switch{display:flex;align-items:center;gap:9px;width:100%;height:38px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--paper);transition:border-color var(--t-fast) var(--ease),box-shadow var(--t-fast) var(--ease)}
+.ws-switch:hover{border-color:#c9d3ce;box-shadow:var(--sh-1)}
+.ws-switch svg:first-child{color:var(--muted)}
+.ws-switch span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.ws-switch svg:last-child{color:var(--muted)}
+.side-nav{flex:1;min-height:0;overflow:auto;margin:10px -4px 0;padding:0 4px;scrollbar-width:thin}
+.nav-item{display:flex;align-items:center;gap:10px;width:100%;height:34px;padding:0 10px;border-radius:7px;font-size:14px;transition:background var(--t-fast) var(--ease)}
+.nav-item svg{color:var(--muted)}
+.nav-item:hover{background:rgba(28,41,39,.06)}
+.nav-item[aria-current=page]{background:var(--paper);box-shadow:var(--sh-1);font-weight:600}
+.nav-item .count{margin-left:auto;font-size:12px;color:var(--muted);font-weight:400}
+.nav-group{display:flex;align-items:center;justify-content:space-between;height:30px;margin-top:14px;padding-left:10px;font-size:12px;color:var(--muted);letter-spacing:.04em}
+.tree{display:flex;flex-direction:column;gap:1px}
+.trow{display:flex;align-items:center;min-height:32px;padding:0 4px 0 calc(4px + var(--lv,0)*14px);border-radius:7px;font-size:14px}
+.trow:hover{background:rgba(28,41,39,.06)}
+.trow[data-proj][aria-current=page]{background:var(--paper);box-shadow:var(--sh-1);font-weight:600}
+.tcaret{display:grid;place-items:center;width:22px;height:28px;border-radius:5px;color:var(--muted)}
+.tcaret:hover{background:rgba(28,41,39,.09);color:var(--ink)}
+.tcaret svg{transition:transform var(--t-base) var(--ease)}
+.trow[data-open=true] .tcaret svg{transform:rotate(90deg)}
+.tcaret svg{transition:transform var(--t-base) var(--ease)}
+.tkids{transition:height var(--t-base) var(--ease)}
+.tkids[data-open=false]{display:none}
+.tw{flex:1;display:flex;align-items:center;gap:7px;min-width:0;min-height:32px}
+.tw span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tw svg{color:var(--muted)}
+.tw .cnt{font-size:12px;color:var(--muted)}
+.side .tw span:not(.cnt){white-space:normal;overflow:visible;text-overflow:clip;line-height:1.5;overflow-wrap:anywhere;word-break:keep-all;text-wrap:balance}
+.side .tw{padding-top:4px;padding-bottom:4px}
+.tbadge{padding-left:4px;font-size:12px;color:var(--muted);white-space:nowrap}
+.tbadge.is-soon{color:var(--warn);font-weight:600}
+.tbadge.is-late{color:var(--danger);font-weight:600}
+.side-foot{display:flex;flex-direction:column;gap:1px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line)}
+.main{min-width:0;min-height:0;height:100%;display:flex;flex-direction:column}
+.page{flex:1;min-height:0;overflow:auto;container-type:inline-size;container-name:page;scrollbar-width:thin}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;padding:26px 32px 16px}
+.page-title{font:600 24px/1.3 var(--font-display)}
+.page-sub{margin-top:4px;font-size:13px;color:var(--muted)}
+.page-actions{display:flex;align-items:center;gap:8px;flex:none}
+.page-body{padding:0 32px 40px}
+
+/* 启动 */
+.launch{height:100dvh;display:grid;place-items:center;padding:32px;background:var(--bg)}
+.launch-brand{position:fixed;top:22px;left:26px;display:flex;align-items:center;gap:10px;font-weight:600}
+.launch-box{width:min(560px,100%)}
+.launch-title{font:600 30px/1.3 var(--font-display)}
+.launch-sub{margin-top:8px;font-size:14px;color:var(--muted)}
+.launch-card{margin-top:24px;border:1px solid var(--line);border-radius:var(--r-l);background:var(--paper);box-shadow:var(--sh-2);overflow:hidden}
+.launch-sec{padding:14px 18px 6px;font-size:12px;color:var(--muted);letter-spacing:.04em}
+.recent-item{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px;width:100%;padding:11px 18px;transition:background var(--t-fast) var(--ease)}
+.recent-item:hover{background:var(--soft)}
+.recent-item strong{display:flex;align-items:center;gap:8px;font-weight:600}
+.recent-item strong svg{color:var(--muted)}
+.recent-item small{grid-column:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
+.recent-item time{grid-column:2;grid-row:1/3;font-size:12px;color:var(--muted)}
+.launch-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-top:1px solid var(--line);background:var(--soft)}
+.launch-foot p{font-size:13px;color:var(--muted)}
+
+/* 工作台 */
+.home{display:flex;flex-direction:column;height:100%;min-height:0}
+.home-strip{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 32px 0;font-size:13px;color:var(--muted)}
+.home-strip strong{color:var(--ink);font-weight:600}
+.home-strip .sum{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:6px;transition:background var(--t-fast) var(--ease)}
+.home-strip .sum:hover{background:var(--soft)}
+.home-scroll{flex:1;min-height:0;overflow:auto;padding:clamp(24px,9vh,96px) 32px 32px;scrollbar-width:thin}
+.home.is-chat .home-scroll{padding-top:20px}
+.home-inner{max-width:780px;margin:0 auto}
+.home.is-chat .home-inner{max-width:820px}
+.home.is-chat .home-scroll{padding:22px 32px 16px}
+.comp-wrap{flex:none;padding:0 32px 18px}
+.comp-wrap .composer{max-width:820px;margin:0 auto}
+.greet{font:600 30px/1.35 var(--font-display);text-align:center}
+.greet-sub{margin-top:8px;text-align:center;font-size:14px;color:var(--muted)}
+.composer{position:sticky;bottom:12px;display:block;margin-top:22px;border:1px solid var(--line);border-radius:var(--r-l);background:var(--paper);box-shadow:var(--sh-2);transition:border-color var(--t-base) var(--ease)}
+.composer:focus-within{border-color:var(--accent)}
+.comp-top{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 12px 0}
+.scope{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--muted)}
+.scope .sel{width:auto;height:28px;padding:0 26px 0 9px;font-size:14px;font-weight:600;color:var(--ink);background-position:right 8px center}
+.comp-input{display:block;width:100%;min-height:58px;max-height:220px;padding:8px 14px 4px;border:0;outline:0;resize:none;font-size:16px;line-height:1.6;background:transparent}
+.comp-input::placeholder{color:var(--faint)}
+.comp-tools{display:flex;align-items:center;gap:6px;padding:4px 8px 8px 10px}
+.comp-skills{display:flex;align-items:center;gap:6px;min-width:0;overflow-x:auto;scrollbar-width:none;flex:1}
+.comp-skills::-webkit-scrollbar{display:none}
+.comp-skills-label{padding:0 2px 0 4px;font-size:12px;color:var(--muted);white-space:nowrap}
+.send{display:grid;place-items:center;width:36px;height:36px;border-radius:9px;background:var(--accent);color:#fff;transition:background var(--t-fast) var(--ease),opacity var(--t-fast) var(--ease)}
+.send:hover:not(:disabled){background:var(--accent-ink)}
+.send:active:not(:disabled){background:#0a463a}
+.send:disabled{background:var(--soft);color:var(--faint);cursor:not-allowed}
+.slash{margin:0 12px;padding:5px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--paper);box-shadow:var(--sh-2)}
+.slash button{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;width:100%;padding:7px 9px;border-radius:7px}
+.slash button:hover,.slash button[aria-selected=true]{background:var(--soft)}
+.slash strong{grid-column:1;font-size:14px;font-weight:600}
+.slash small{grid-column:1/3;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
+.suggest{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:14px}
+.suggest span{align-self:center;font-size:12px;color:var(--muted)}
+.suggest button{padding:4px 8px;border-radius:6px;font-size:13px;color:var(--muted);transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+.suggest button:hover{color:var(--ink);background:var(--soft)}
+.home-cols{display:grid;grid-template-columns:1.3fr 1fr;gap:32px;margin-top:36px;padding-top:24px;border-top:1px solid var(--line)}
+.hcol h2{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:13px;font-weight:600;color:var(--muted);letter-spacing:.04em}
+.agenda-row{display:grid;grid-template-columns:76px auto minmax(0,1fr);align-items:center;gap:10px;width:100%;min-height:46px;padding:6px 8px 6px 0;border-top:1px solid var(--line);transition:background var(--t-fast) var(--ease)}
+.agenda-row:hover{background:var(--soft)}
+.agenda-row time{font-size:13px;font-weight:600;line-height:1.3}
+.agenda-row time small{display:block;font-weight:400;font-size:12px;color:var(--muted)}
+.agenda-row .what{min-width:0;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agenda-row .what small{color:var(--muted)}
+.recent-grid{display:grid;gap:8px}
+.recent-card{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;padding:11px 12px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--paper);transition:border-color var(--t-fast) var(--ease),box-shadow var(--t-fast) var(--ease)}
+.recent-card:hover{border-color:#c9d3ce;box-shadow:var(--sh-1)}
+.recent-card>svg{margin-top:2px;color:var(--muted)}
+.recent-card strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:14px;font-weight:600;line-height:1.4}
+.recent-card .meta{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:12px;color:var(--muted)}
+.notice{display:flex;align-items:center;gap:10px;margin-bottom:20px;padding:11px 14px;border:1px solid var(--warn-line);border-radius:var(--r-m);background:var(--warn-soft);font-size:13px;animation:rise var(--t-enter) var(--ease)}
+.notice>svg{color:var(--warn)}
+.notice .grow{flex:1;min-width:0}
+.notice strong{color:var(--warn);font-weight:600}
+.notice .acts{display:flex;gap:4px;flex:none}
+
+/* 对话 */
+.thread{display:flex;flex-direction:column;gap:16px;padding:2px 0 12px}
+.msg{max-width:100%;animation:rise var(--t-enter) var(--ease)}
+.msg-user{align-self:flex-end;max-width:78%;padding:9px 13px;border-radius:12px 12px 4px 12px;background:var(--accent-soft);font-size:14px}
+.msg-skill{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px;font-size:12px;color:var(--muted)}
+.steps{display:flex;flex-direction:column;gap:7px;margin-bottom:10px}
+.steps-sum{display:inline-flex;align-items:center;gap:6px;margin-bottom:10px;padding:2px 8px 2px 3px;border-radius:6px;font-size:13px;color:var(--muted);transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+.steps-sum:hover{background:var(--soft);color:var(--ink)}
+.steps-sum>svg:first-child{color:var(--faint);transition:transform var(--t-fast) var(--ease)}
+.steps-sum[aria-expanded=true]>svg:first-child{transform:rotate(90deg)}
+.steps-sum .ok{display:grid;place-items:center;width:17px;height:17px;border-radius:50%;background:var(--accent-soft);color:var(--accent)}
+.step{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);transition:color var(--t-base) var(--ease)}
+.step.is-done{color:var(--ink)}
+.step .st{display:grid;place-items:center;width:16px;height:16px;color:var(--faint)}
+.step.is-done .st{color:var(--accent)}
+.ai-text{font-size:14px;line-height:1.7}
+.ai-text+.ai-text{margin-top:6px}
+.ai-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+.ai-note{margin-top:10px;font-size:12px;color:var(--muted)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.prop{margin-top:8px;border:1px solid var(--line);border-radius:var(--r-m);overflow:hidden}
+.prop header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--soft);font-weight:600}
+.prop header .path{margin-left:auto;font-weight:400;font-size:12px;color:var(--muted)}
+.diff{display:grid;grid-template-columns:76px minmax(0,1fr);gap:1px 12px;padding:8px 12px;border-top:1px solid var(--line);font-size:13px}
+.diff dt{color:var(--muted)}
+.diff dd{min-width:0;overflow-wrap:anywhere}
+.diff del{color:var(--muted);text-decoration:line-through}
+.diff ins{color:var(--accent-ink);font-weight:600;text-decoration:none}
+.file-links{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:8px;font-size:13px}
+.file-links .link{display:inline-flex;align-items:center;gap:5px}
+.file-links svg{color:var(--muted)}
+.chk{display:inline-grid;place-items:center;width:18px;height:18px;border:1px solid #b9c4bf;border-radius:5px;background:var(--paper);color:#fff;transition:background var(--t-fast) var(--ease),border-color var(--t-fast) var(--ease)}
+.chk svg{opacity:0;transition:opacity var(--t-fast) var(--ease)}
+.chk[aria-checked=true]{background:var(--accent);border-color:var(--accent)}
+.chk[aria-checked=true] svg{opacity:1}
+.spin{animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes sink{to{opacity:0;transform:translateY(6px)}}
+@keyframes fade{to{opacity:0}}
+.page-enter{animation:fade-in var(--t-enter) var(--ease)}
+@keyframes fade-in{from{opacity:0}to{opacity:1}}
+.dlg.is-closing{animation:sink var(--t-fast) var(--ease) forwards}
+.dlg.is-closing::backdrop{animation:fade var(--t-fast) var(--ease) forwards}
+
+/* 项目 */
+.proj{display:grid;grid-template-columns:var(--tree-w) minmax(0,1fr) var(--assist-w);flex:1;min-height:0}
+.proj.no-tree{grid-template-columns:minmax(0,1fr) var(--assist-w)}
+.proj.no-assist{grid-template-columns:var(--tree-w) minmax(0,1fr)}
+.proj.no-tree.no-assist{grid-template-columns:minmax(0,1fr)}
+.ptree{min-height:0;overflow:auto;padding:14px 10px;background:var(--bg);border-right:1px solid var(--line);scrollbar-width:thin}
+.pane-head{display:flex;align-items:center;justify-content:space-between;gap:8px;height:28px;margin-bottom:6px;padding:0 4px;font-size:12px;color:var(--muted);letter-spacing:.04em}
+.ptree .trow{min-height:30px}
+.ptree .tw{min-height:30px}
+.ptree .tw .fname{flex:1}
+.ptree .trow[data-file=doc][aria-current=page]{background:var(--paper);box-shadow:var(--sh-1);font-weight:600}
+.pdoc{display:flex;flex-direction:column;min-width:0;min-height:0}
+.ptabs{display:flex;align-items:center;gap:2px;padding:8px 16px 0 20px;border-bottom:1px solid var(--line)}
+.ptab{height:38px;padding:0 10px;border-bottom:2px solid transparent;margin-bottom:-1px;color:var(--muted);font-size:14px;transition:color var(--t-fast) var(--ease)}
+.ptab:hover{color:var(--ink)}
+.ptab[aria-selected=true]{color:var(--ink);border-color:var(--ink);font-weight:600}
+.ptabs .gap{flex:1}
+.doc-scroll{flex:1;min-height:0;overflow:auto;padding:22px 28px 28px;scrollbar-width:thin}
+.doc{max-width:700px}
+.crumb{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:12px;color:var(--muted)}
+.crumb svg{color:var(--faint)}
+.doc h1{margin-top:6px;font:600 24px/1.35 var(--font-display);overflow-wrap:anywhere}
+.kv{display:grid;grid-template-columns:84px minmax(0,1fr);gap:9px 12px;margin-top:16px;font-size:14px}
+.kv dt{color:var(--muted)}
+.kv dd{min-width:0}
+.fedit{display:inline-flex;align-items:center;gap:6px;max-width:100%;min-height:26px;margin:-3px -6px;padding:3px 6px;border-radius:6px;transition:background var(--t-fast) var(--ease)}
+.fedit:hover{background:var(--soft)}
+.fedit:hover .fedit-ic{opacity:1}
+.fedit .val{min-width:0;overflow-wrap:anywhere}
+.fedit .val.empty{color:var(--faint)}
+.fedit-ic{opacity:0;color:var(--muted);transition:opacity var(--t-fast) var(--ease)}
+.dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;margin-top:20px;border:1px solid var(--line);border-radius:var(--r-m);overflow:hidden;background:var(--line)}
+.dl div{padding:11px 14px;background:var(--paper);min-width:0}
+.dl small{display:block;font-size:12px;color:var(--muted)}
+.dl strong{display:block;margin-top:2px;font-size:16px;font-weight:600;white-space:nowrap}
+.dl em{display:block;font-style:normal;font-size:12px;color:var(--muted)}
+.dl .is-late em{color:var(--danger);font-weight:600}
+.dl .is-soon em{color:var(--warn);font-weight:600}
+.dl .is-empty strong{color:var(--faint);font-weight:400}
+.sec-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:26px 0 4px;padding-top:18px;border-top:1px solid var(--line);font-size:16px;font-weight:600}
+.sec-h span{font-size:12px;font-weight:400;color:var(--muted)}
+.tl{margin-top:4px}
+.tl li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:12px;padding:11px 0;border-top:1px solid var(--line)}
+.tl time{padding-top:2px;font-size:12px;color:var(--muted)}
+.tl strong{font-weight:600}
+.tl p{margin-top:2px;font-size:14px;line-height:1.7;overflow-wrap:anywhere}
+.tl .who{margin-left:6px;font-size:12px;font-weight:400;color:var(--muted)}
+.tl li.tl-empty{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:22px 0 10px;font-size:14px;color:var(--muted)}
+.tl li.tl-empty .btn{flex:none;color:var(--ink)}
+.note-form{margin-top:8px}
+.note-form .ta{min-height:72px}
+.note-form .bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;font-size:12px;color:var(--muted)}
+.src{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;margin-top:24px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.src code{font-family:var(--font-ui);letter-spacing:.01em}
+.src-links{display:flex;flex-basis:100%;gap:14px;color:var(--ink)}
+.raw{margin-top:10px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--soft);font-size:13px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+.raw b{font-weight:600;color:var(--accent-ink)}
+.docbar{display:flex;align-items:center;gap:12px;margin-bottom:14px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--soft);font-size:13px}
+.docbar .grow{flex:1;min-width:0}
+.docbar strong{font-weight:600}
+.docfile{padding:36px clamp(20px,5%,48px) 44px;border:1px solid var(--line);border-radius:4px;background:var(--paper);box-shadow:var(--sh-1);font-family:var(--font-display);font-size:16px;line-height:1.95;color:#20211f}
+.docfile h2{font:600 24px/1.5 var(--font-display);text-align:center;letter-spacing:.18em}
+.docfile .sub{margin-top:4px;text-align:center;font-size:13px;color:var(--muted)}
+.docfile .to{margin-top:26px}
+.docfile p{margin-top:10px;text-indent:2em}
+.docfile h3{margin-top:18px;font:700 16px/1.8 var(--font-display)}
+.docfile .sign{margin-top:34px;text-align:right;text-indent:0}
+.dock{display:grid;place-content:center;gap:10px;min-height:280px;text-align:center;color:var(--muted);font-size:14px}
+.dock h2{font-size:16px;font-weight:600;color:var(--ink)}
+.dock p{max-width:380px}
+.passist{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line);background:var(--soft)}
+.ahead{display:flex;align-items:center;gap:8px;padding:12px 14px 8px;font-weight:600}
+.ahead small{font-weight:400;font-size:12px;color:var(--muted)}
+.achips{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 10px}
+.athread{flex:1;min-height:0;overflow:auto;padding:4px 14px 12px;scrollbar-width:thin}
+.aempty{padding:40px 14px;text-align:center;font-size:13px;color:var(--muted)}
+.aempty strong{display:block;margin-bottom:4px;color:var(--ink);font-size:14px;font-weight:600}
+.acomposer{padding:10px 12px 12px;border-top:1px solid var(--line)}
+.acomposer .box{border:1px solid var(--line);border-radius:var(--r-m);background:var(--paper);transition:border-color var(--t-base) var(--ease)}
+.acomposer .box:focus-within{border-color:var(--accent)}
+.acomposer textarea{display:block;width:100%;min-height:46px;padding:9px 11px 4px;border:0;outline:0;resize:none;font-size:14px;line-height:1.55;background:transparent}
+.acomposer .bar{display:flex;align-items:center;justify-content:space-between;padding:0 6px 6px 8px;font-size:12px;color:var(--muted)}
+.acomposer .send{width:30px;height:30px;border-radius:7px}
+
+/* 台账 / 日程 / 技能 / 设置 */
+.lbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 32px}
+.lseg{display:inline-flex;padding:3px;border:1px solid var(--line);border-radius:9px;background:var(--soft)}
+.lseg button{height:28px;padding:0 11px;border-radius:6px;font-size:13px;color:var(--muted);white-space:nowrap;transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+.lseg button:hover{color:var(--ink)}
+.lseg button[aria-pressed=true]{background:var(--paper);color:var(--ink);font-weight:600;box-shadow:var(--sh-1)}
+.lsearch{position:relative;margin-left:auto}
+.lsearch svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);color:var(--muted)}
+.lsearch .inp{width:236px;padding-left:34px}
+.ltabs{display:flex;align-items:center;gap:28px;padding:0 32px;border-bottom:1px solid var(--line)}
+.ltabs button{height:40px;padding:0 2px;margin-bottom:-1px;border-bottom:2px solid transparent;color:var(--muted);font-size:14px;transition:color var(--t-fast) var(--ease)}
+.ltabs button:hover{color:var(--ink)}
+.ltabs button[aria-selected=true]{color:var(--ink);border-color:var(--ink);font-weight:600}
+.twrap{padding:0 32px;overflow-x:auto}
+.t-projects th:nth-child(2){width:196px}
+.t-projects th:nth-child(3){width:108px}
+.t-projects th:nth-child(4),.t-projects th:nth-child(5){width:122px}
+.t-projects th:nth-child(7){width:120px}
+.t-projects td:nth-child(4) .val,.t-projects td:nth-child(5) .val{overflow:visible;white-space:nowrap}
+.empty-cell{display:block;padding:2px 4px;margin:-2px -4px;color:var(--faint)}
+.table{width:100%;min-width:980px;border-collapse:separate;border-spacing:0;border:1px solid var(--line);border-radius:var(--r-m);overflow:hidden;font-size:14px}
+.table th{padding:9px 12px;background:var(--soft);font-size:12px;font-weight:500;color:var(--muted);text-align:left;letter-spacing:.02em;white-space:nowrap}
+.table th.num{text-align:right}
+.table td{padding:7px 12px;border-top:1px solid var(--line);vertical-align:middle}
+.table tbody tr:hover td{background:#fafbfa}
+.table tr.is-closed td{color:var(--muted)}
+.pname{display:block;max-width:100%;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pname:hover{text-decoration:underline;text-underline-offset:3px}
+.psub{display:block;font-size:12px;font-weight:400;color:var(--muted)}
+.cell{width:100%;min-height:30px;padding:2px 4px;margin:-2px -4px;border-radius:6px;transition:background var(--t-fast) var(--ease)}
+.cell:hover{background:var(--soft)}
+.cell:active{background:var(--accent-soft)}
+.cell .val{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell .val.wrap{white-space:normal}
+.cell .val.empty{color:var(--faint)}
+.cell[data-edit=true]:hover{box-shadow:inset 0 -1px 0 var(--faint)}
+.num{text-align:right;white-space:nowrap}
+.lhint{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:14px;font-size:13px;color:var(--muted)}
+.lhint button{color:var(--ink)}
+.agenda-page{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:40px;align-content:start;padding:4px 32px 40px}
+.agenda-list{min-width:0}
+.aday-pick{display:flex;align-items:center;gap:14px;margin-top:14px;font-size:14px;font-weight:600}
+.aday-pick .link{margin-left:auto;font-weight:400}
+.cal{position:sticky;top:16px;padding:12px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--paper)}
+.cal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;font-size:14px}
+.cal-head .iconbtn{width:26px;height:26px}
+.cal-head .iconbtn:first-child svg{transform:rotate(180deg)}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.cal-wd{padding:4px 0;text-align:center;font-size:12px;color:var(--muted)}
+.cal-day{position:relative;display:grid;place-items:center;height:38px;border-radius:7px;font-size:13px;transition:background var(--t-fast) var(--ease)}
+.cal-day:hover{background:var(--soft)}
+.cal-day.is-blank{visibility:hidden}
+.cal-day span{display:grid;place-items:center;width:24px;height:24px;border-radius:50%}
+.cal-day.is-today span{background:var(--accent);color:#fff;font-weight:600}
+.cal-day.is-sel{background:var(--accent-soft);font-weight:600}
+.cal-day i{position:absolute;bottom:5px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--accent)}
+.cal-day i.late{background:var(--danger)}
+.cal-day.is-today i{bottom:2px;background:#fff}
+.cal-legend{display:flex;gap:14px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.cal-legend i{display:inline-block;width:6px;height:6px;margin-right:5px;border-radius:50%;background:var(--accent);vertical-align:1px}
+.cal-legend i.late{background:var(--danger)}
+.aday{margin-top:18px}
+.aday h2{display:flex;align-items:center;gap:10px;padding-bottom:6px;border-bottom:1px solid var(--line);font-size:16px;font-weight:600}
+.aday h2 small{font-size:12px;font-weight:400;color:var(--muted)}
+.aday .agenda-row{grid-template-columns:120px auto minmax(0,1fr)}
+.skills-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:14px;padding:0 32px 40px}
+.skill{display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--paper);transition:opacity var(--t-base) var(--ease)}
+.skill.off{opacity:.6}
+.skill-top{display:flex;align-items:center;gap:10px}
+.skill-top>svg{color:var(--muted)}
+.skill h2{flex:1;min-width:0;font-size:16px;font-weight:600}
+.skill .when{font-size:14px;line-height:1.6}
+.skill-meta{display:grid;grid-template-columns:56px minmax(0,1fr);gap:4px 10px;font-size:13px}
+.skill-meta dt{color:var(--muted)}
+.skill-meta dd{min-width:0;overflow-wrap:anywhere}
+.skill-foot{display:flex;align-items:center;gap:8px;margin-top:auto;padding-top:10px;border-top:1px solid var(--line)}
+.skill-foot .grow{flex:1}
+.settings{max-width:760px;padding:0 32px 40px}
+.set-sec{margin-top:22px;padding-top:20px;border-top:1px solid var(--line)}
+.set-sec h2{font-size:16px;font-weight:600}
+.set-sec>p{margin-top:4px;font-size:13px;color:var(--muted)}
+.set-row{display:flex;align-items:center;gap:16px;padding:12px 0;border-bottom:1px solid var(--line)}
+.set-row .txt{flex:1;min-width:0}
+.set-row .txt strong{display:block;font-weight:600}
+.set-row .txt small{display:block;font-size:12px;color:var(--muted)}
+.set-row code{font-size:13px;overflow-wrap:anywhere}
+.switch{position:relative;display:inline-grid;place-items:center;width:36px;height:22px;border-radius:999px;background:#c5cfcb;transition:background var(--t-base) var(--ease);flex:none}
+.switch::after{content:"";position:absolute;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:var(--sh-1);transition:transform var(--t-base) var(--ease)}
+.switch[aria-checked=true]{background:var(--accent)}
+.switch[aria-checked=true]::after{transform:translateX(14px)}
+.check{display:flex;align-items:flex-start;gap:9px;padding:8px 0;font-size:14px}
+.check input{width:16px;height:16px;margin:2px 0 0;accent-color:var(--accent)}
+.check small{display:block;font-size:12px;color:var(--muted)}
+
+/* 弹层 / 提示 / 导览 */
+.dlg{width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 48px);padding:0;border:1px solid var(--line);border-radius:var(--r-l);color:var(--ink);background:var(--paper);box-shadow:0 24px 64px rgba(20,45,39,.24)}
+.dlg::backdrop{background:rgba(16,40,33,.42)}
+.dlg:focus{outline:0}
+.dlg[open]{display:flex;flex-direction:column;animation:rise var(--t-enter) var(--ease)}
+.dlg-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 20px 10px}
+.dlg-head h2{font:600 18px/1.4 var(--font-display)}
+.dlg-body{padding:4px 20px 8px;overflow:auto;font-size:14px}
+.dlg-body>p.muted{margin-top:4px;font-size:13px}
+.dlg-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:14px 20px 18px;border-top:1px solid var(--line)}
+.field{display:grid;gap:6px;margin-top:14px;font-size:14px;font-weight:500}
+.field small{font-weight:400;font-size:12px;color:var(--muted)}
+.pick{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-m);margin-top:8px;transition:background var(--t-fast) var(--ease),border-color var(--t-fast) var(--ease)}
+.pick:hover{background:var(--soft);border-color:#c9d3ce}
+.pick strong{font-weight:600}
+.pick small{grid-column:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
+.pick span{grid-column:2;grid-row:1/3;align-self:center}
+.toasts{position:fixed;left:50%;bottom:20px;z-index:80;display:flex;flex-direction:column;align-items:center;gap:8px;width:max-content;max-width:calc(100vw - 32px);transform:translateX(-50%);pointer-events:none}
+.toast{display:inline-flex;align-items:center;gap:10px;max-width:min(720px,calc(100vw - 32px),var(--tmax,100vw));padding:10px 14px;border-radius:10px;background:var(--ink);color:#fff;font-size:13px;box-shadow:var(--sh-2);pointer-events:auto;animation:rise var(--t-enter) var(--ease)}
+.toast>svg{color:#a8dccd}
+.toast .grow{min-width:0;overflow-wrap:anywhere}
+.toast button{flex:none;color:#fff;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.tour{position:fixed;left:0;right:0;bottom:0;z-index:60;display:flex;align-items:center;gap:14px;min-height:46px;padding:6px 12px 6px 20px;background:var(--ink);color:#fff;font-size:13px}
+.tour.min{min-height:34px;padding:4px 12px 4px 20px;background:var(--bg);border-top:1px solid var(--line);color:var(--muted)}
+.tour-open .app{height:calc(100dvh - var(--tour-h,46px))}
+.tour-min-note{flex:1;font-size:12px}
+.tour-btn{display:inline-flex;align-items:center;gap:8px;height:26px;padding:0 11px;border-radius:999px;background:var(--ink);color:#fff;transition:background var(--t-fast) var(--ease)}
+.tour-btn:hover{background:#2a3f3b}
+.tour-btn i{display:grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:rgba(255,255,255,.16);font-style:normal;font-size:12px}
+.tour-no{display:inline-flex;align-items:center;gap:4px;flex:none;color:#a9bcb6;font-variant-numeric:tabular-nums}
+.tour-no i{display:grid;place-items:center;min-width:22px;height:22px;border-radius:999px;background:#fff;color:var(--ink);font-style:normal;font-weight:600}
+.tour.open>strong{flex:none;font-weight:600}
+.tour-text{min-width:0;color:#c9d6d1;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5}
+.tour-text b{margin-right:8px;color:#fff;font-weight:600}
+.tour-nav{flex:none;height:30px;padding:0 12px;border-radius:7px;background:rgba(255,255,255,.1);color:#fff;font-size:13px;transition:background var(--t-fast) var(--ease)}
+.tour-nav:hover{background:rgba(255,255,255,.2)}
+.tour-nav:disabled{opacity:.35;cursor:not-allowed}
+.tour-nav.next{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
+.tour-nav.next:hover{background:#d3e8e0}
+.tour-panel{position:absolute;right:12px;bottom:54px;width:320px;max-height:min(440px,70vh);overflow:auto;padding:8px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--paper);color:var(--ink);box-shadow:var(--sh-2);animation:rise var(--t-enter) var(--ease)}
+.tour-step{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;width:100%;padding:7px 8px;border-radius:7px;font-size:13px;text-align:left;transition:background var(--t-fast) var(--ease)}
+.tour-step:hover{background:var(--soft)}
+.tour-step[aria-current=step]{background:var(--accent-soft);font-weight:600}
+.tour-step i{display:grid;place-items:center;width:20px;height:20px;border:1px solid var(--line);border-radius:50%;font-style:normal;font-size:12px;background:var(--paper)}
+/* 补充：助手提案、档案分区、台账强调色 */
+.gap{flex:1}
+.sec-h>span:first-child{display:flex;align-items:baseline;gap:8px;font-size:16px;font-weight:600}
+.sec-h .sub{font-size:12px;font-weight:400;color:var(--muted)}
+.tree-empty{margin:8px 6px;padding:10px 12px;border:1px dashed var(--line);border-radius:8px;font-size:12px;line-height:1.6;color:var(--muted)}
+.chk-list{margin:0;padding-left:18px;font-size:14px;line-height:1.9;list-style:square}
+.chk-list li::marker{color:var(--muted)}
+.ai-list{display:flex;flex-direction:column}
+.ai-list .agenda-row:first-child{border-top:0}
+.org{display:grid;grid-template-columns:18px auto minmax(0,1fr);align-items:start;gap:10px;padding:9px 12px;border-top:1px solid var(--line);font-size:13px}
+.prop .org:first-child{border-top:0}
+.org .chk{margin-top:1px}
+.org-path{display:flex;flex-direction:column;min-width:0}
+.org-path .from,.org-path .to{overflow-wrap:anywhere}
+.org-path .from{font-weight:600}
+.org-path .to{font-size:12px;color:var(--accent-ink)}
+.v-late{color:var(--danger);font-weight:600}
+.v-soon{color:var(--warn);font-weight:600}
+.cell .val.wrap{display:-webkit-box;white-space:normal;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.45}
+.pname{max-width:280px}
+.psub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.field-error{margin-top:6px;font-size:13px;color:var(--danger)}
+.pick strong{display:flex;align-items:center;gap:8px}
+.pick strong svg{color:var(--muted)}
+/* 添加项目文件夹 */
+.tree-add{display:flex;align-items:center;gap:7px;width:100%;min-height:32px;margin-top:2px;padding:0 8px 0 18px;border-radius:7px;font-size:13px;color:var(--muted);transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+.tree-add:hover{background:rgba(28,41,39,.06);color:var(--ink)}
+.tw .ico{position:relative;display:inline-flex;flex:none;font-style:normal}
+.tw .ext-mark{position:absolute;right:-5px;bottom:-3px;display:grid;place-items:center;width:12px;height:12px;border-radius:50%;background:var(--bg);color:var(--info)}
+.tw .ext-mark svg{color:inherit}
+.np-first{margin-top:16px}
+.np-hint{margin-top:8px;font-size:13px;color:var(--muted)}
+.np-modes{display:grid;gap:8px;margin-top:6px}
+.np-mode{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:10px;row-gap:2px;align-items:start;width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--paper);text-align:left;transition:border-color var(--t-fast) var(--ease),background var(--t-fast) var(--ease)}
+.np-mode:hover{border-color:#c9d3ce;background:var(--soft)}
+.np-mode[aria-checked=true]{border-color:var(--accent);background:var(--accent-soft)}
+.np-radio{grid-row:1/3;box-sizing:border-box;width:16px;height:16px;margin-top:3px;border:1.5px solid #b9c4bf;border-radius:50%;background:var(--paper);transition:border-color var(--t-fast) var(--ease),background var(--t-fast) var(--ease)}
+.np-mode[aria-checked=true] .np-radio{border-color:var(--accent);background:radial-gradient(circle,var(--accent) 0 4px,var(--paper) 4.5px)}
+.np-mode strong{font-weight:600;line-height:1.45}
+.np-mode small{font-size:13px;line-height:1.5;color:var(--muted)}
+.np-path{display:flex;align-items:center;gap:8px}
+.np-pathbox{flex:1;min-width:0;display:flex;align-items:center;gap:8px;height:36px;padding:0 11px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font-size:13px}
+.np-pathbox svg{flex:none;color:var(--muted)}
+.np-pathbox span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.np-pathbox.is-empty{background:var(--paper);color:var(--faint)}
+.np-status{display:flex;gap:8px;margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--soft);font-size:13px;line-height:1.6}
+.np-status svg{flex:none;margin-top:3px;color:var(--muted)}
+.np-status p{margin:0}
+.np-status p+p{margin-top:2px}
+.np-status b{font-weight:600}
+.np-status .np-where{color:var(--muted)}
+.np-status.is-out{background:var(--info-soft)}
+.np-status.is-out svg{color:var(--info)}
+.np-plan{margin-top:14px;font-size:13px;line-height:1.65;color:var(--muted)}
+.np-plan code{font-family:var(--font-ui);color:var(--ink);overflow-wrap:anywhere}
+/* 系统文件夹选择窗口：原型里用示例目录模拟，样式故意做成系统窗口的样子 */
+.dlg.is-pick{width:min(720px,calc(100vw - 32px));color:#1d1d1f;background:#fff}
+.dlg .head-end{display:flex;align-items:center;gap:10px;flex:none}
+.dlg.is-pick .dlg-head{padding:9px 12px;border-bottom:1px solid #e4e4e9;background:#f6f6f8}
+.dlg.is-pick .dlg-head h2{display:flex;align-items:center;gap:7px;font:600 13px/1.5 var(--font-ui)}
+.dlg.is-pick .dlg-body{display:grid;grid-template-columns:164px minmax(0,1fr);height:min(392px,58vh);padding:0;overflow:hidden;font-size:13px}
+.dlg.is-pick .dlg-foot{padding:10px 12px;border-top:1px solid #e4e4e9;background:#f6f6f8}
+.dlg.is-pick .btn{height:28px;padding:0 12px;border-radius:6px;font-size:13px;background:#fff}
+.dlg.is-pick .btn-primary{background:#2b66e0;border-color:#2b66e0}
+.dlg.is-pick .btn-primary:hover:not(:disabled){background:#2157c4;border-color:#2157c4}
+.dlg.is-pick :focus-visible{outline:2px solid #2b66e0;outline-offset:-2px}
+.pk-side{padding:10px 8px;border-right:1px solid #e4e4e9;background:#f0f0f3;overflow:auto}
+.pk-side p{margin:2px 8px 4px;font-size:12px;color:#636366}
+.pk-side button{display:flex;align-items:center;gap:7px;width:100%;height:28px;padding:0 8px;border-radius:6px;font-size:13px;text-align:left;transition:background var(--t-fast) var(--ease)}
+.pk-side button svg{flex:none;color:#636366}
+.pk-side button:hover{background:rgba(0,0,0,.07)}
+.pk-side button[aria-current=true]{background:rgba(0,0,0,.1)}
+.pk-main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.pk-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:1px;padding:6px 8px;border-bottom:1px solid #ececf0;font-size:13px}
+.pk-crumbs button{max-width:180px;padding:2px 6px;border-radius:5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:background var(--t-fast) var(--ease)}
+.pk-crumbs button:hover{background:rgba(0,0,0,.07)}
+.pk-crumbs i{display:inline-flex;color:#a1a1a6;font-style:normal}
+.pk-crumbs b,.pk-here{max-width:240px;padding:2px 6px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-list{flex:1;min-height:0;padding:6px;overflow:auto}
+.pk-row{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:0 8px;border-radius:6px;font-size:13px;text-align:left}
+.pk-row svg{flex:none;color:#3b93e8}
+.pk-row .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-row small{flex:0 1 auto;min-width:0;max-width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:#636366}
+.pk-row .k{flex:none;font-size:12px;color:#636366}
+button.pk-row{transition:background var(--t-fast) var(--ease)}
+button.pk-row:hover{background:rgba(59,147,232,.14)}
+.pk-row.is-reg,.pk-row.is-file{color:#636366}
+.pk-row.is-reg svg,.pk-row.is-file svg{color:#a1a1a6}
+.pk-empty{margin:0;padding:22px 10px;font-size:13px;color:#636366;text-align:center}
+.pk-note{display:flex;align-items:center;gap:7px;flex:1;min-width:0;font-size:12px;line-height:1.5;color:#636366}
+.pk-note svg{flex:none}
+.set-sec.first{margin-top:0;padding-top:0;border-top:0}
+.set-block{display:block}
+.set-sec>.set-row:last-child{border-bottom:0}
+.dock .btn{justify-self:center}
+.set-block>.check:last-child{border-bottom:0}
+.val-wrap{max-width:380px;line-height:1.7;overflow-wrap:anywhere}
+@media (max-width:1240px){
+  :root{--side-w:232px;--tree-w:212px;--assist-w:352px}
+  .page-head,.lbar,.ltabs,.twrap,.skills-grid,.settings,.agenda-page{padding-left:24px;padding-right:24px}
+  .home-strip,.home-scroll{padding-left:24px;padding-right:24px}
+  .comp-wrap{padding-left:24px;padding-right:24px}
+  .table{min-width:900px}
+  .table .col-client{display:none}
+  .tour{gap:10px;padding-left:20px;padding-right:24px}
+  .tour-text b{display:block}
+  .tbadge:not(.is-late):not(.is-soon){display:none}
+  .t-projects th:nth-child(7),.t-projects td:nth-child(7){display:none}
+  .t-projects{min-width:0}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app" class="app"></div>
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+<dialog id="dlg" class="dlg" tabindex="-1"></dialog>
+<div id="tour" class="tour"></div>
+<script>
+'use strict';
+/* ===== 图标（线性 SVG，currentColor） ===== */
+const I={
+  scale:'<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>',
+  folder:'<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  folderOpen:'<path d="m6 14 1.45-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.55 6a2 2 0 0 1-1.94 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.93a2 2 0 0 1 1.66.9l.82 1.2a2 2 0 0 0 1.66.9H18a2 2 0 0 1 2 2v2"/>',
+  folderPlus:'<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/>',
+  file:'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  plus:'<path d="M5 12h14"/><path d="M12 5v14"/>',
+  x:'<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  check:'<path d="M20 6 9 17l-5-5"/>',
+  chevronRight:'<path d="m9 18 6-6-6-6"/>',
+  chevrons:'<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
+  sliders:'<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+  calendar:'<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/>',
+  arrowUp:'<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>',
+  sparkle:'<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>',
+  alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+  clip:'<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 19 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+  arrowUpRight:'<path d="M7 7h10v10"/><path d="M7 17 17 7"/>',
+  undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>',
+  download:'<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+  pencil:'<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>',
+  house:'<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  list:'<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>',
+  layers:'<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+  panelLeft:'<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
+  panelRight:'<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/>',
+  gavel:'<path d="m14.5 12.5-8 8a2.119 2.119 0 1 1-3-3l8-8"/><path d="m16 16 6-6"/><path d="m8 8 6-6"/><path d="m9 7 8 8"/><path d="m21 11-8-8"/>',
+  briefcase:'<path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/>',
+  circleCheck:'<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  external:'<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+  loader:'<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+  bot:'<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>'
+};
+const ic=(n,s=16)=>'<svg width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(I[n]||'')+'</svg>';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ===== 日期：示例数据按打开当天推算，相对标签始终成立 ===== */
+const DAY=864e5;
+const TODAY=(()=>{const d=new Date();d.setHours(12,0,0,0);return d})();
+const pad=n=>String(n).padStart(2,'0');
+const at=n=>new Date(TODAY.getTime()+n*DAY);
+const iso=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const stamp=n=>iso(at(n));
+const todayISO=iso(TODAY);
+const todayCompact=todayISO.replace(/-/g,'');
+const parse=s=>{const a=s.split('-').map(Number);return new Date(a[0],a[1]-1,a[2],12)};
+const cn=d=>(d.getMonth()+1)+' 月 '+d.getDate()+' 日';
+const WD=['周日','周一','周二','周三','周四','周五','周六'];
+const until=s=>Math.round((parse(s)-TODAY)/DAY);
+const when=s=>{if(!s)return'';const d=parse(s);return(d.getFullYear()===TODAY.getFullYear()?'':d.getFullYear()+' 年 ')+cn(d)};
+const whenFull=s=>s?when(s)+' '+WD[parse(s).getDay()]:'';
+const rel=n=>n<0?'逾期 '+(-n)+' 天':n===0?'今天':n===1?'明天':n===2?'后天':n+' 天后';
+const money=v=>v==null?'—':(v/10000).toFixed(v%10000?1:0)+' 万';
+
+/* ===== 业务常量 ===== */
+const STAGES={
+  '诉讼':['评估中','待立案','已立案','已排期开庭','庭前准备','已开庭','庭后待判','已判决/裁决','上诉期','二审中','执行中','和解/调解中','已结案','归档'],
+  '非诉':['待处理','办理中','待客户反馈','待对方反馈','已交付','已复盘','暂停','归档']
+};
+const CLOSED=['已结案','归档','已交付','已复盘'];
+const closed=p=>CLOSED.includes(p.stage)||p.folder==='已结案';
+const dateKind=p=>p.type==='诉讼'?'开庭':'交付';
+const SKELETON=['01案件总表','02程序进展','03案件材料','04工作产出','05沟通记录','06待办与期限','07归档区'];
+
+/* ===== 技能：工作区里的 SKILL.md ===== */
+const SKILLS=[
+  {id:'ledger',scope:'home',name:'更新台账',when:'根据新材料或口头汇报，更新项目档案里的阶段、期限、下一步和办案记录。',needs:'项目档案、新材料或你的说明',out:'各项目的 index.md',writes:'会写入，先确认后执行',
+   steps:['读取涉及项目的 index.md','读取新材料或你补充的说明','列出要改的字段和要新增的记录，等你确认','确认后逐个写入，写完可撤销']},
+  {id:'brief',scope:'lit',name:'起草代理词',when:'一审开庭前，已有证据目录和争议焦点时，按本所惯用结构起草代理词。',needs:'案件档案、03案件材料/证据材料、庭审提纲',out:'04工作产出/代理意见/代理词-日期.docx',writes:'新文书；档案会询问',
+   steps:['读取案件档案，确认当事人、诉讼请求和争议焦点','读取证据目录与庭审提纲，事实主张逐项对应证据编号','按「事实—法律—结论」起草，每个争议焦点一节','生成 Word 文稿，单列需律师核对的事实与引证']},
+  {id:'organize',scope:'lit',name:'整理卷宗',when:'把散落在案件文件夹里的材料按类型归位、重命名，并生成证据目录。',needs:'案件文件夹里待整理的文件',out:'归位后的文件、03案件材料/证据材料/证据目录.md',writes:'会移动文件，先确认后执行',
+   steps:['扫描案件文件夹，找出未归位的文件','按文件类型判断应放入的子目录','列出移动和重命名方案，等你勾选','执行后写入 07归档区/整理日志.md']},
+  {id:'summary',scope:'all',name:'案件摘要',when:'接手或汇报前，用一页说清案情、进展、风险和下一步。',needs:'案件档案和办案记录',out:'一段摘要，不写入文件',writes:'不写入文件',
+   steps:['读取案件档案和最近 5 条办案记录','按案情、进展、风险、下一步四段归纳','标注档案里缺失、需要补充的信息']}
+];
+const SKILL_POOL=[
+  {id:'letter',scope:'all',name:'起草律师函',when:'需要催告、交涉或正式通知时，按本所模板起草律师函。',needs:'案件档案、催告依据',out:'04工作产出/律师函-日期.docx',writes:'新文书；档案会询问',
+   steps:['读取案件档案，确认委托人和相对方','梳理事实与法律依据','按本所律师函模板起草','生成 Word 文稿']},
+  {id:'review',scope:'nonlit',name:'合同审查意见',when:'非诉项目里审查合同时，输出带修改建议的审查意见表。',needs:'待审合同、审查要点清单',out:'04工作产出/合同审查意见表-日期.docx',writes:'新文书；档案会询问',
+   steps:['读取合同全文和审查要点','逐条标注风险等级和修改建议','生成审查意见表']},
+  {id:'conflict',scope:'home',name:'利冲初查',when:'接新案前，用拟委托人和相对方比对现有客户与历史事项。',needs:'拟委托人、相对方、关联方',out:'一段核查线索，不写入文件',writes:'不写入文件',
+   steps:['读取客户档案和历史事项','比对拟委托人、相对方与关联方','列出需要人工核实的线索']}
+];
+const SKILL_MD={
+  brief:'---\n名称: 起草代理词\n适用: 一审开庭前，已有证据目录和争议焦点\n需要: 案件档案, 03案件材料/证据材料\n产出: 04工作产出/代理意见/代理词-{日期}.docx\n写入档案: 询问\n---\n\n## 步骤\n1. 读取案件档案，确认当事人、诉讼请求和争议焦点。\n2. 读取证据目录与庭审提纲，每个事实主张都要对应证据编号。\n3. 按「事实—法律—结论」起草，每个争议焦点一节。\n4. 文末单列「需律师核对」：引证法条、金额、日期。\n\n## 写作要求\n- 不虚构事实。档案里没有的信息，用【待确认】标出。\n- 法条写明现行有效的条、款、项。',
+  ledger:'---\n名称: 更新台账\n适用: 有新材料或口头汇报，需要更新项目进展\n需要: 项目档案, 新材料\n产出: 各项目的 index.md\n写入档案: 是\n---\n\n## 步骤\n1. 读取涉及项目的 index.md。\n2. 读取新材料，或按你的说明整理要点。\n3. 列出要改的字段和要新增的办案记录，等确认。\n4. 确认后逐个写入 index.md，并保留可撤销的记录。\n\n## 规则\n- 只在材料里有明确依据时才改字段；拿不准的列在「待确认」。\n- 办案记录按日期倒序追加，一条记录只写一件事。'
+};
+const skillById=id=>S.skills.find(s=>s.id===id);
+
+/* ===== 项目文件夹（示例数据） ===== */
+const N=(n,c,o,d)=>({n,c:c||null,o:!!o,d:!!d});
+function P(o){return Object.assign({type:'诉讼',sub:'',proc:'',stage:'',next:'',client:'',caseNo:'',court:'',deadline:null,hearing:null,hearingTime:'',fee:null,notes:[],drafts:[],files:[],fresh:false},o)}
+const note=(d,title,body,by)=>({d,title,body,by:by||'你'});
+const DB={
+  folders:[{n:'诉讼',open:true},{n:'非诉',open:true},{n:'已结案',open:false}],
+  projects:[
+    P({id:'lanshan',folder:'诉讼',name:'岚山科技 v. 北辰贸易',sub:'服务合同纠纷',proc:'一审',stage:'已排期开庭',client:'上海岚山科技有限公司',caseNo:'(2026)沪0105民初1234号',court:'上海市长宁区人民法院',
+      deadline:stamp(22),hearing:stamp(2),hearingTime:'09:30',next:'提交证据目录、代理意见初稿',fee:[30000,15000],
+      notes:[note(stamp(-1),'与客户通话','客户确认证人张某可以出庭；合同原件和 3 笔付款凭证周四前送到所里。'),note(stamp(-6),'收到传票','开庭时间确定，第三法庭。需提前 3 日提交证据原件核对清单。'),note(stamp(-38),'立案','长宁法院立案受理，诉讼费已缴纳。')],
+      files:[N('01案件总表',[]),N('02程序进展',[N('一审',[N('阶段进展.md',null,0,1),N('阶段待办.md',null,0,1)],1)],1),N('03案件材料',[N('法院通知',[N('受理案件通知书.pdf'),N('传票.pdf')],1),N('证据材料',[N('证据目录.md',null,0,1),N('技术服务合同.pdf'),N('项目验收单.pdf'),N('付款凭证 3 份.pdf')],1),N('起诉材料',[N('民事起诉状.docx')])],1),N('04工作产出',[N('庭审提纲',[N('庭审提纲-一审.md',null,0,1)],1),N('代理意见',[])]),N('05沟通记录',[N('客户沟通',[N(todayCompact.slice(0,6)+' 通话纪要.md',null,0,1)])]),N('06待办与期限',[N('当前待办.md',null,0,1),N('期限清单.md',null,0,1)])]}),
+    P({id:'huacheng',folder:'诉讼',name:'华诚医药 v. 赵某',sub:'劳动争议',proc:'二审',stage:'已排期开庭',client:'北京华诚医药股份有限公司',caseNo:'(2026)京01民终567号',court:'北京市第一中级人民法院',
+      deadline:stamp(14),hearing:stamp(8),hearingTime:'14:00',next:'补充上诉理由',fee:[50000,50000],
+      notes:[note(stamp(-3),'承办法官来电','要求本月 18 日前补充提交代理意见，逾期不再接收。')],
+      drafts:[{name:'二审代理词-'+todayCompact+'.docx',kind:'huacheng'}],
+      files:[N('02程序进展',[N('二审',[N('阶段进展.md',null,0,1)],1)],1),N('03案件材料',[N('裁判文书',[N('一审判决书.pdf')],1),N('证据材料',[N('考勤记录.pdf')])],1),N('04工作产出',[N('代理意见',[N('二审代理词-'+todayCompact+'.docx',null,0,1)],1)])]}),
+    P({id:'wang',folder:'诉讼',name:'王某 v. 北辰贸易',sub:'民间借贷纠纷',proc:'一审',stage:'和解/调解中',client:'王某（个人）',caseNo:'(2026)沪0104民初890号',court:'上海市徐汇区人民法院',
+      deadline:stamp(34),next:'等待对方调解方案，月底前回复',fee:[8000,8000],notes:[note(stamp(-9),'庭后沟通','双方同意庭外和解，给对方两周时间提出方案。')]}),
+    P({id:'yuandong',folder:'诉讼',name:'远东供应链 v. 恒基物流',sub:'运输合同纠纷',proc:'一审',stage:'已立案',client:'远东供应链（上海）有限公司',caseNo:'(2026)沪0115民初4521号',court:'上海市浦东新区人民法院',
+      deadline:stamp(-2),next:'补充提交货物运损证据',fee:[40000,20000],notes:[note(stamp(-12),'举证通知','法院指定举证期限，需补充第三方运损评估报告。')]}),
+    P({id:'liu',type:'非诉',folder:'非诉',name:'刘某 · 婚前财产协议',sub:'专项服务',stage:'待客户反馈',client:'刘某（个人）',hearing:stamp(2),next:'按客户意见修改第 2 稿',fee:[20000,20000],notes:[note(stamp(-2),'发出第 1 稿','客户对房产归属条款有疑问，约本周四沟通。')]}),
+    P({id:'xingqiao',type:'非诉',folder:'非诉',name:'星桥资本 · 股权激励审查',sub:'合同审查',stage:'办理中',client:'星桥资本',hearing:stamp(1),next:'完成第 2 轮审查意见',fee:[30000,15000],notes:[note(stamp(-4),'第 1 轮意见','回购价格条款对激励对象不利，已提出 3 处修改。')]}),
+    P({id:'antai',type:'非诉',folder:'非诉',name:'安泰数据 · 合规整改',sub:'专项服务',stage:'办理中',client:'安泰数据',hearing:stamp(17),next:'访谈技术负责人',fee:[60000,30000]}),
+    P({id:'hengyue',type:'非诉',folder:'非诉',name:'恒悦地产 · 尽职调查',sub:'尽职调查',stage:'办理中',client:'恒悦地产',hearing:stamp(38),next:'发出补充资料清单',fee:[120000,60000]}),
+    P({id:'qiming',folder:'已结案',name:'启明教育 v. 汇文培训',sub:'商标权侵权',proc:'一审',stage:'已结案',client:'启明教育',caseNo:'(2026)沪73民初2101号',court:'上海知识产权法院',next:'',fee:[60000,60000]}),
+    P({id:'mingzhou',folder:'已结案',name:'明州银行 · 金融借款合同纠纷',sub:'执行',proc:'执行',stage:'已结案',client:'明州银行',caseNo:'(2026)沪0115执8887号',court:'上海市浦东新区人民法院',next:'',fee:[45000,45000]})
+  ]
+};
+const proj=id=>DB.projects.find(p=>p.id===id);
+const filePath=p=>p.ext||p.rel||p.folder+'/'+p.name;
+const recent=['lanshan','huacheng','xingqiao','liu'];
+
+/* ===== 文书示例内容 ===== */
+const DOC={
+  lanshan:{title:'代 理 词',sub:'原告上海岚山科技有限公司与被告北辰贸易有限公司服务合同纠纷一案',body:[
+    ['to','尊敬的审判长、审判员：'],
+    ['p','上海××律师事务所接受原告上海岚山科技有限公司的委托，指派本律师担任其与被告北辰贸易有限公司服务合同纠纷一案的诉讼代理人。现结合庭审查明的事实和有关证据，发表如下代理意见：'],
+    ['h3','一、双方签订的《技术服务合同》合法有效，被告应当依约支付服务费用'],
+    ['p','2025 年 8 月 12 日，原、被告签订《技术服务合同》，约定由原告为被告开发并维护供应链数据平台，合同总金额 48 万元，分两期支付。该合同系双方真实意思表示，内容不违反法律、行政法规的强制性规定，自双方盖章之日起生效。原告已于 2025 年 11 月完成全部开发工作并通过被告验收，有《项目验收单》及双方往来邮件为证。'],
+    ['h3','二、被告逾期支付第二期服务费已构成违约，应当继续履行并承担违约责任'],
+    ['p','按照合同第 6.3 条约定，被告应于验收通过后 30 日内支付第二期服务费 24 万元。截至开庭之日，被告仅以「系统存在瑕疵」为由拖延支付，且未在举证期限内提交任何证据。'],
+    ['p','以上意见，请合议庭充分考虑并予采纳。']]},
+  huacheng:{title:'二审代理词（初稿）',sub:'上诉人北京华诚医药股份有限公司与被上诉人赵某劳动争议一案',body:[
+    ['to','尊敬的审判长、审判员：'],
+    ['p','北京××律师事务所接受上诉人北京华诚医药股份有限公司的委托，指派本律师担任其与被上诉人赵某劳动争议一案的二审诉讼代理人。现发表如下代理意见：'],
+    ['h3','一、一审认定的违法解除劳动合同不能成立'],
+    ['p','上诉人依据《员工手册》第 12 条，对被上诉人连续旷工 11 个工作日的行为作出解除决定，事实清楚，依据充分。一审法院仅以《员工手册》未经民主程序制定为由否定其效力，属于适用法律错误。'],
+    ['h3','二、一审判决的赔偿金计算基数有误'],
+    ['p','被上诉人离职前 12 个月的平均工资应扣除一次性报销款 2.4 万元。一审以含报销款的应发工资作为基数，多计赔偿金 1.1 万元。'],
+    ['p','综上，请求二审法院依法改判，支持上诉人的全部上诉请求。'],
+    ['sign','上诉人代理人：××× 律师']]}
+};
+/* ===== 状态 ===== */
+const S={
+  ws:null,loading:false,page:'home',pid:null,ptab:'file',
+  home:{chat:false,thread:[],scope:'all',draft:'',forced:null},
+  threads:{},adraft:{},forcedP:null,recent:recent.slice(),
+  noTree:false,noAssist:false,paneTouched:false,noteOpen:false,rawOpen:false,ptree:{},
+  ledger:{tab:'projects',filter:'all',q:''},agendaM:0,agendaDay:null,viewKey:'',
+  skills:SKILLS.map(s=>({...s,on:true})),pool:SKILL_POOL.map(s=>({...s,on:true})),skillSel:null,skillView:null,
+  fresh:false,pend:null,sel:{},undo:null,
+  settings:{auto:true,root:true,matters:true},
+  tour:-1,tourOpen:true,tourList:false,np:null
+};
+const app=document.getElementById('app');
+const dlg=document.getElementById('dlg');
+const threads=pid=>S.threads[pid]||(S.threads[pid]=[]);
+const spin='<svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">'+I.loader+'</svg>';
+const typeIcon=p=>p.type==='诉讼'?'gavel':'briefcase';
+
+/* ===== 派生数据 ===== */
+const nextDate=p=>[p.deadline,p.hearing].filter(Boolean).sort()[0]||null;
+function urgency(p){
+  if(closed(p))return null;
+  const ds=[p.deadline,p.hearing].filter(Boolean).map(until);
+  if(!ds.length)return null;
+  const n=Math.min(...ds);
+  if(n<0)return{cls:'is-late',text:'逾期 '+(-n)+' 天'};
+  if(n<=7)return{cls:n<=3?'is-soon':'',text:rel(n)};
+  if(n<=45){const d=p.hearing&&n===until(p.hearing)?p.hearing:p.deadline;return{cls:'',text:(d===p.hearing?dateKind(p):'期限')+' '+d.slice(5)}}
+  return null;
+}
+const tagFor=u=>!u?'':u.cls==='is-late'?'tag-danger':u.cls==='is-soon'?'tag-warn':'tag-soft';
+const sortActive=list=>list.slice().sort((a,b)=>(nextDate(a)||'9999').localeCompare(nextDate(b)||'9999'));
+function agendaItems(){
+  const out=[];
+  DB.projects.forEach(p=>{ if(closed(p))return;
+    if(p.hearing)out.push({date:p.hearing,time:p.hearingTime||'',kind:dateKind(p),p});
+    if(p.deadline)out.push({date:p.deadline,time:'',kind:'期限',p});
+  });
+  return out.sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time));
+}
+function agendaRow(i){
+  const n=until(i.date),cls=n<0?'tag-danger':n<=3?'tag-warn':'tag-soft';
+  return '<button type="button" class="agenda-row" data-act="openProject" data-pid="'+i.p.id+'"><time>'+esc(cn(parse(i.date)))+(i.time?'<small>'+esc(i.time)+'</small>':'')+'</time><span class="tag '+cls+'">'+i.kind+(n<0?' · 逾期 '+(-n)+' 天':n<=7?' · '+rel(n):'')+'</span><span class="what">'+esc(i.p.name)+'</span></button>';
+}
+
+/* ===== 渲染骨架 ===== */
+function render(){
+  const key=S.page+':'+(S.page==='project'?S.pid:''),nav=key!==S.viewKey;S.viewKey=key;
+  app.innerHTML=S.ws?shell():launch();
+  const t=document.getElementById('aThread');if(t)t.scrollTop=t.scrollHeight;
+  const h=document.querySelector('.home-scroll');if(h&&S.home.chat&&S.page==='home')h.scrollTop=h.scrollHeight;
+  if(nav){const m=document.querySelector('.main>*');if(m)m.classList.add('page-enter')}
+  renderTour();
+}
+function paintThread(ctx){
+  const home=ctx==='home',el=document.getElementById(home?'homeThread':'aThread');
+  if(!el){render();return}
+  el.innerHTML=threadHTML(home?S.home.thread:S.threads[ctx]);el.scrollTop=el.scrollHeight;
+  const sc=home?el.closest('.home-scroll'):el;if(sc)sc.scrollTop=sc.scrollHeight;
+}
+let toastTimer;
+function toast(text){
+  const box=document.getElementById('toasts');
+  box.innerHTML='<div class="toast">'+ic('circleCheck',15)+'<span class="grow">'+esc(text)+'</span></div>';
+  const c=document.querySelector('.comp-wrap .composer, .passist .acomposer');
+  if(c){const r=c.getBoundingClientRect();box.style.left=(r.left+r.width/2)+'px';box.style.bottom=(innerHeight-r.top+10)+'px';box.style.setProperty('--tmax',Math.max(200,r.width-12)+'px')}
+  else{box.style.left='50%';box.style.bottom='calc(var(--tour-h,0px) + 20px)';box.style.removeProperty('--tmax')}
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>{box.innerHTML=''},4600);
+}
+function shell(){return '<div class="shell">'+side()+'<main class="main">'+mainView()+'</main></div>'}
+function mainView(){
+  if(S.page==='project')return projectView();
+  if(S.page==='ledger')return ledgerView();
+  if(S.page==='agenda')return agendaView();
+  if(S.page==='skills')return skillsView();
+  if(S.page==='settings')return settingsView();
+  return homeView();
+}
+function navItem(page,label,icon,count){return '<button type="button" class="nav-item" data-act="nav" data-page="'+page+'"'+(S.page===page?' aria-current="page"':'')+'>'+ic(icon,17)+'<span>'+label+'</span>'+(count!=null?'<span class="count">'+count+'</span>':'')+'</button>'}
+function side(){
+  return '<aside class="side"><div class="brand"><span class="seal">'+ic('scale',16)+'</span>法律人业务管理</div>'+
+    '<button type="button" class="ws-switch" data-act="dlg" data-name="workspace" title="切换或打开工作区">'+ic('folderOpen',17)+'<span>'+esc(S.ws.name)+'</span>'+ic('chevrons',15)+'</button>'+
+    '<nav class="side-nav" aria-label="主导航">'+navItem('home','工作台','house')+
+    '<div class="nav-group"><span>项目文件夹</span><button type="button" class="iconbtn" data-act="dlg" data-name="newproject" title="添加项目文件夹" aria-label="添加项目文件夹">'+ic('plus',15)+'</button></div>'+
+    '<div class="tree">'+sideTree()+'</div></nav>'+
+    '<div class="side-foot">'+navItem('ledger','台账','list')+navItem('agenda','日程','calendar')+navItem('skills','技能','layers',S.skills.filter(s=>s.on).length)+navItem('settings','设置','sliders')+'</div></aside>';
+}
+function folderRow(f,lv,act){return '<div class="trow" data-open="'+f.open+'" data-name="'+esc(f.n)+'" data-folder="1" style="--lv:'+lv+'"><button type="button" class="tcaret" data-act="'+act+'" aria-expanded="'+f.open+'" aria-label="'+(f.open?'收起':'展开')+f.n+'">'+ic('chevronRight',14)+'</button><button type="button" class="tw" data-act="'+act+'">'+ic(f.open?'folderOpen':'folder',15)+'<span>'+f.n+'</span><span class="cnt">'+f.cnt+'</span></button></div>'}
+function sideTree(){
+  return DB.folders.map(f=>{
+    const ps=DB.projects.filter(p=>p.folder===f.n);
+    return folderRow({n:f.n,open:f.open,cnt:ps.length},0,'toggleFolder')+'<div class="tkids" data-open="'+f.open+'">'+sortActive(ps).map(p=>{const u=urgency(p),cur=S.page==='project'&&S.pid===p.id;
+      return '<div class="trow" data-proj="1" style="--lv:1"'+(cur?' aria-current="page"':'')+'><button type="button" class="tw" data-act="openProject" data-pid="'+p.id+'"'+(p.ext?' title="位于工作区之外：'+esc(p.ext)+'"':'')+'><i class="ico">'+ic(typeIcon(p),15)+(p.ext?'<i class="ext-mark">'+ic('arrowUpRight',9)+'</i>':'')+'</i><span>'+esc(p.name).replace(/ · /g,'\u00a0· ')+'</span></button>'+(u?'<span class="tbadge '+u.cls+'">'+u.text+'</span>':'')+'</div>'}).join('')+'</div>';
+  }).join('')+'<button type="button" class="tree-add" data-act="dlg" data-name="newproject">'+ic('plus',14)+'添加项目文件夹</button>';
+}
+const stillMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+function setKids(kids,open){
+  if(!kids)return;
+  const finish=()=>{kids.style.height='';kids.style.overflow='';if(!open)kids.dataset.open='false'};
+  if(stillMotion()){kids.dataset.open=String(open);finish();return}
+  const done=e=>{if(e&&e.target!==kids)return;kids.removeEventListener('transitionend',done);clearTimeout(kids._t);finish()};
+  kids.addEventListener('transitionend',done);clearTimeout(kids._t);kids._t=setTimeout(done,260);
+  if(open){kids.dataset.open='true';const h=kids.scrollHeight;kids.style.overflow='hidden';kids.style.height='0px';kids.getBoundingClientRect();kids.style.height=h+'px'}
+  else{const h=kids.offsetHeight;kids.style.overflow='hidden';kids.style.height=h+'px';kids.getBoundingClientRect();kids.style.height='0px'}
+}
+function treeToggle(el){
+  const row=el.closest('.trow'),kids=row.nextElementSibling,name=row.dataset.name,open=row.dataset.open!=='true';
+  row.dataset.open=String(open);
+  const car=row.querySelector('.tcaret');if(car){car.setAttribute('aria-expanded',open);car.setAttribute('aria-label',(open?'收起':'展开')+name)}
+  const fi=row.querySelector('.tw>svg');if(fi)fi.outerHTML=ic(open?'folderOpen':'folder',+fi.getAttribute('width')||15);
+  if(row.dataset.folder){const f=DB.folders.find(x=>x.n===name);if(f)f.open=open}else S.ptree[S.pid+'/'+name]=open;
+  setKids(kids,open);
+}
+function go(page,pid){
+  S.page=page;
+  if(pid){S.pid=pid;S.ptab='file';S.noteOpen=false;S.rawOpen=false;S.recent=[pid,...S.recent.filter(x=>x!==pid)];if(!S.paneTouched){S.noTree=innerWidth<1180;S.noAssist=innerWidth<1280}}
+  render();
+}
+
+/* ===== 启动：加载工作区文件夹 ===== */
+const RECENT_WS=[{name:'2026 年度工作区',path:'~/Documents/法律业务/2026',when:'昨天'},{name:'常年顾问单位',path:'~/Documents/法律业务/常年顾问',when:'3 天前'},{name:'个人事务',path:'~/Documents/个人',when:'12 月 2 日'}];
+function launch(){
+  return '<div class="launch"><div class="launch-brand"><span class="seal">'+ic('scale',16)+'</span>法律人业务管理</div><div class="launch-box">'+
+    '<h1 class="launch-title">打开工作区，开始今天的工作</h1><p class="launch-sub">工作区就是一个普通文件夹。案件档案、卷宗和技能都在里面，随时可以用 Finder 打开。</p>'+
+    '<div class="launch-card"><div class="launch-sec">最近打开</div>'+RECENT_WS.map((w,i)=>'<button type="button" class="recent-item" data-act="openWs" data-i="'+i+'"><strong>'+ic('folder',17)+esc(w.name)+'</strong><small>'+esc(w.path)+'</small><time>'+w.when+'</time></button>').join('')+
+    '<div class="launch-foot"><p>也可以把文件夹拖到这里</p><span style="display:flex;gap:8px;flex:none"><button type="button" class="btn" data-act="demoWs">'+ic('folderOpen',15)+'选择文件夹</button><button type="button" class="btn" data-act="demoWs">新建工作区</button></span></div></div>'+
+    '</div></div>';
+}
+function openWs(w){
+  S.ws={name:w.name,path:w.path};S.loading=true;S.page='home';render();
+  setTimeout(()=>{S.loading=false;render();toast('已打开「'+w.name+'」，读取 '+DB.projects.length+' 份 index.md')},800);
+}
+
+/* ===== 工作台 ===== */
+function homeView(){
+  const H=S.home,chat=H.chat,items=agendaItems();
+  const late=items.filter(i=>i.date<todayISO).length,soon=items.filter(i=>i.date>=todayISO&&i.date<=stamp(7)).length;
+  const hour=new Date().getHours(),hello=hour<12?'早上好':hour<18?'下午好':'晚上好';
+  return '<div class="home'+(chat?' is-chat':'')+'"><div class="home-strip"><span><strong>今天</strong> '+cn(TODAY)+' · '+WD[TODAY.getDay()]+'</span>'+
+    '<button type="button" class="sum" data-act="nav" data-page="agenda">'+(late?ic('alert',14)+'<b style="color:var(--danger)">'+late+'</b> 项已逾期':'没有逾期事项')+(soon?' · <b>'+soon+'</b> 项 7 天内到期':'')+'</button></div>'+
+    '<div class="home-scroll"><div class="home-inner">'+
+    (S.loading?'<div class="dock">'+spin+'<h2>正在读取工作区</h2><p>读取每个项目文件夹里的 index.md</p></div>':
+    (chat?'':'<h1 class="greet">'+hello+'。今天要做什么？</h1><p class="greet-sub">更新台账、起草文书、整理卷宗——直接说，助手会调用对应的技能。</p>')+
+    (S.fresh?freshNotice():'')+
+    (chat?'<div class="thread" id="homeThread">'+threadHTML(H.thread)+'</div>':'')+
+    (chat?'':composer('home')+
+    homeLower(items)))+
+    '</div></div>'+(chat?'<div class="comp-wrap">'+composer('home')+'</div>':'')+'</div>';
+}
+function homeLower(items){
+  return '<div class="home-cols"><section class="hcol"><h2><span>近期日程</span><button type="button" class="link" data-act="nav" data-page="agenda">全部日程</button></h2>'+items.slice(0,6).map(agendaRow).join('')+'</section>'+
+    '<section class="hcol"><h2><span>最近打开</span></h2><div class="recent-grid">'+S.recent.filter(proj).slice(0,4).map(pid=>{const p=proj(pid),u=urgency(p);
+      return '<button type="button" class="recent-card" data-act="openProject" data-pid="'+p.id+'">'+ic(typeIcon(p),16)+'<div><strong>'+esc(p.name)+'</strong><div class="meta"><span>'+esc(p.stage||'档案待补充')+'</span>'+(u?'<span class="tag '+tagFor(u)+'">'+u.text+'</span>':'')+'</div></div></button>'}).join('')+'</div></section></div>';
+}
+function freshNotice(){
+  const p=proj('taihe');if(!p)return '';
+  return '<div class="notice" role="status">'+ic('alert',16)+'<span class="grow">发现新文件夹 <strong>诉讼/'+esc(p.name)+'</strong>，已按模板创建 <strong>index.md</strong>。文件夹里的其他内容没有改动。</span><span class="acts"><button type="button" class="btn btn-sm" data-act="freshUndo">'+ic('undo',13)+'撤销</button><button type="button" class="btn btn-sm" data-act="freshView">查看档案</button></span></div>';
+}
+function composer(ctx){
+  const home=ctx==='home',val=home?S.home.draft:(S.adraft[ctx]||''),forced=home?S.home.forced:S.forcedP;
+  return '<form class="composer" data-form="send" data-ctx="'+ctx+'"><div class="comp-top"><label class="scope">'+(home?'范围<select class="sel" data-model="scope" aria-label="对话范围"><option value="all"'+(S.home.scope==='all'?' selected':'')+'>整个工作区</option>'+DB.projects.filter(p=>!closed(p)).map(p=>'<option value="'+p.id+'"'+(S.home.scope===p.id?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select>':'就这个项目')+'</label>'+
+    (forced?'<span class="tag tag-ok">'+ic('layers',12)+'将使用 '+esc(forced.name)+'</span>':'')+'</div>'+
+    '<div style="position:relative"><textarea class="comp-input" data-model="draft" data-ctx="'+ctx+'" rows="2" enterkeyhint="send" aria-label="告诉助手要做什么" placeholder="'+(home?'想做什么？直接说，或输入 / 选择技能':'就这个项目，想让助手做什么？')+'">'+esc(val)+'</textarea><div class="slash" id="slash" hidden></div></div>'+
+    '<div class="comp-tools"><button type="button" class="iconbtn" data-act="attach" title="附加文件" aria-label="附加文件">'+ic('clip',17)+'</button><div class="comp-skills"><span class="comp-skills-label">技能</span>'+
+    S.skills.filter(s=>s.on).map(s=>'<button type="button" class="chip" data-act="runSkill" data-skill="'+s.id+'" data-ctx="'+ctx+'" title="'+esc(s.when)+'">'+esc(s.name)+'</button>').join('')+
+    '<button type="button" class="chip chip-add" data-act="dlg" data-name="addskill">'+ic('plus',13)+'加载技能</button></div>'+
+    '<button type="submit" class="send" aria-label="发送"'+(val.trim()?'':' disabled')+'>'+ic('arrowUp',18)+'</button></div></form>';
+}
+
+/* ===== 对话渲染 ===== */
+function threadHTML(list){return list.map((m,i)=>m.role==='user'?'<div class="msg msg-user">'+esc(m.text)+'</div>':'<div class="msg msg-ai">'+aiHTML(m,i)+'</div>').join('')}
+function aiHTML(m,i){
+  let h='';
+  if(m.skill)h+='<div class="msg-skill">'+ic('layers',13)+'使用技能 '+esc(m.skill)+'</div>';
+  if(m.steps&&m.steps.length&&m.sum&&!m.openSteps)h+='<button type="button" class="steps-sum" data-act="toggleSteps" data-mi="'+i+'" aria-expanded="false">'+ic('chevronRight',13)+'<span class="ok">'+ic('check',12)+'</span>'+esc(m.sum)+'</button>';
+  else if(m.steps&&m.steps.length)h+='<div class="steps">'+m.steps.map(s=>'<div class="step'+(s.st==='done'?' is-done':'')+'"><span class="st">'+(s.st==='done'?ic('check',14):s.st==='run'?spin:ic('minus',14))+'</span>'+esc(s.t)+'</div>').join('')+'</div>';
+  if(m.text)h+='<p class="ai-text">'+esc(m.text)+'</p>';
+  if(m.paras)m.paras.forEach(t=>{h+='<p class="ai-text">'+esc(t)+'</p>'});
+  if(m.pend==='ledger')h+=propHTML();
+  if(m.pend==='organize')h+=orgHTML();
+  if(m.html)h+=m.html;
+  if(m.chips)h+='<div class="chips">'+m.chips.map(c=>'<button type="button" class="chip" data-act="'+c.act+'" data-pid="'+c.pid+'" data-skill="'+c.skill+'">'+esc(c.label)+'</button>').join('')+'</div>';
+  if(m.note)h+='<p class="ai-note">'+esc(m.note)+'</p>';
+  if(m.acts&&m.acts.length){const n=selCount();h+='<div class="ai-actions">'+m.acts.map(a=>'<button type="button" class="btn btn-sm'+(a.primary?' btn-primary':'')+'" data-act="'+a.act+'" data-mi="'+a.mi+'"'+(a.count?' data-tpl="'+esc(a.label)+'"':'')+(a.count&&n===0?' disabled':'')+'>'+esc(a.count?a.label.replace('{n}',n):a.label)+'</button>').join('')+'</div>'}
+  return h;
+}
+function selCount(){return S.pend?Object.values(S.sel).filter(Boolean).length:0}
+function propHTML(){
+  return S.pend.map((c,i)=>{const p=proj(c.pid),rows=[];
+    if(c.stage)rows.push('<dt>阶段</dt><dd><del>'+esc(p.stage||'（空）')+'</del> → <ins>'+esc(c.stage)+'</ins></dd>');
+    if(c.next)rows.push('<dt>下一步</dt><dd>'+(p.next?'<del>'+esc(p.next)+'</del> → ':'')+'<ins>'+esc(c.next)+'</ins></dd>');
+    if(c.note)rows.push('<dt>新增记录</dt><dd><ins>'+esc(c.note.title)+'</ins><br>'+esc(c.note.body)+'</dd>');
+    return '<div class="prop"><header><button type="button" class="chk" role="checkbox" aria-checked="'+!!S.sel[i]+'" data-act="toggleChange" data-i="'+i+'" aria-label="选中对 '+esc(p.name)+' 的修改">'+ic('check',12)+'</button>'+esc(p.name)+'<span class="path">'+esc(filePath(p))+'/index.md</span></header><dl class="diff">'+rows.join('')+'</dl></div>'}).join('');
+}
+function orgHTML(){
+  return '<div class="prop">'+S.pend.map((o,i)=>'<div class="org"><button type="button" class="chk" role="checkbox" aria-checked="'+!!S.sel[i]+'" data-act="toggleChange" data-i="'+i+'" aria-label="选中：'+esc(o.f)+'">'+ic('check',12)+'</button><span class="tag tag-soft">'+o.t+'</span><span class="org-path"><span class="from">'+esc(o.f)+'</span><span class="to">→ '+esc(o.to)+'</span></span></div>').join('')+'</div>';
+}
+
+/* ===== 技能运行（示例：按脚本模拟助手行为） ===== */
+const LEDGER_FIX=[
+  {pid:'lanshan',stage:'庭前准备',next:'核对证据原件，确认证人出庭',note:{title:'证人出庭确认',body:'客户发来证人张某的书面确认；合同原件和 3 笔付款凭证周四前送到所里。'}},
+  {pid:'huacheng',next:'周五前提交补充代理意见',note:{title:'补充代理意见进展',body:'已完成争议焦点的补充论证初稿，计划周五前定稿并提交。'}},
+  {pid:'wang',next:'向客户转达分期方案，本周五前答复',note:{title:'对方律师来电',body:'对方提出分期还款方案：首付 40%，余款 6 个月内付清，需客户本周确认。'}}
+];
+const ORG_FIX=[
+  {t:'移动',f:'传票.pdf',to:'03案件材料/法院通知/传票.pdf'},
+  {t:'重命名',f:'技术服务合同.pdf',to:'03案件材料/证据材料/2025-08-12 技术服务合同.pdf'},
+  {t:'移动',f:'庭审提纲-一审.md',to:'04工作产出/庭审提纲/庭审提纲-一审.md'}
+];
+function pushAi(ctx,obj){const list=ctx==='home'?S.home.thread:threads(ctx);list.push(Object.assign({role:'ai'},obj));return list[list.length-1]}
+function armPend(kind,list){S.pend=list.map(x=>Object.assign({},x));S.sel={};list.forEach((_,i)=>{S.sel[i]=true})}
+function draftFor(p,sk){
+  if(sk==='brief'&&p.id==='lanshan')return{kind:'lanshan'};
+  if(sk==='brief'&&p.id==='huacheng')return{kind:'huacheng'};
+  const parts=p.name.split(/\s+v\.\s+/),other=parts[1]||'对方当事人',title=DOC_SKILL[sk]?DOC_SKILL[sk][1]:'代 理 词';
+  const who=p.client||'【待确认：委托人】',matter=other+(p.sub?' '+p.sub:''),gap='【待确认】档案和卷宗里还没有对应的材料。补充后让助手接着写。';
+  if(sk==='letter')return{kind:'generic',title,dir:'函件',sub:who+' 与 '+matter+' 一事',body:[
+    ['to','【待确认：收件人全称】：'],
+    ['p','××律师事务所接受'+who+'的委托，就其与'+matter+'一事，指派本律师致函如下：'],
+    ['h3','一、【待确认：第一项催告事项】'],
+    ['p',gap],
+    ['p','特此函告。']]};
+  if(sk==='review')return{kind:'generic',title,dir:'审查意见',sub:who+' · '+matter,body:[
+    ['to','致：'+who],
+    ['p','××律师事务所接受'+who+'的委托，指派本律师就'+matter+'事宜出具审查意见如下：'],
+    ['h3','一、【待确认：第一个风险点】'],
+    ['p',gap],
+    ['p','以上意见，请委托人审阅。']]};
+  return{kind:'generic',title,dir:'代理意见',sub:who+'与'+other+(p.sub?' '+p.sub:'')+' 一案',body:[
+    ['to','尊敬的审判长、审判员：'],
+    ['p','××律师事务所接受'+who+'的委托，指派本律师担任其与'+other+(p.sub?' '+p.sub:'')+' 一案的诉讼代理人。现发表如下代理意见：'],
+    ['h3','一、【待确认：第一个争议焦点】'],
+    ['p',gap],
+    ['p','以上意见，请合议庭充分考虑并予采纳。']]};
+}
+function summaryParas(p){
+  const last=p.notes[0],n=p.deadline?until(p.deadline):null,h=p.hearing?until(p.hearing):null,risk=[];
+  if(n!=null&&n<0)risk.push('关键期限已逾期 '+(-n)+' 天，需要立即处理');
+  if(h!=null&&h>=0&&h<=7)risk.push(h===0?'今天'+dateKind(p):rel(h)+dateKind(p)+'，庭前材料需要定稿');
+  if(!p.notes.length)risk.push('档案里还没有办案记录');
+  return[
+    '案情：'+(p.sub?p.sub+'，':'')+(p.proc||'')+(p.court?'，'+p.court:'')+(p.caseNo?'，'+p.caseNo:'')+'。委托人：'+(p.client||'【待确认】')+'。',
+    '进展：当前阶段是「'+(p.stage||'未填写')+'」'+(last?'；最近一条记录是 '+when(last.d)+'「'+last.title+'」':'')+'。',
+    '风险：'+(risk.length?risk.join('；')+'。':'暂无明显临近的期限。'),
+    '下一步：'+(p.next||'【待确认】档案里没有写下一步。')];
+}
+function sendHome(){
+  const H=S.home,text=H.draft.trim(),list=H.thread,f=H.forced;
+  H.chat=true;
+  const kind=f?(f.scope==='home'?f.id:'draft'):detectHome(text);
+  if(f&&!skillById(f.id))return;
+  list.push({role:'user',text:text||('运行技能：'+(f?f.name:'更新台账'))});
+  H.draft='';H.forced=null;render();
+  runHome(kind,text,f?f.id:null);
+}
+function detectHome(t){return /利冲|冲突/.test(t)?'conflict':/代理词|文书|起草|律师函|合同审查|摘要|整理|卷宗|归档/.test(t)?'draft':/安排|日程|开庭|有什么|待办/.test(t)&&!/更新|台账|记录/.test(t)?'agenda':'ledger'}
+function draftSkill(t){return /律师函/.test(t)?'letter':/合同审查|审查/.test(t)?'review':/摘要/.test(t)?'summary':/整理|卷宗|归档/.test(t)?'organize':'brief'}
+const WHAT={brief:'起草代理词',letter:'起草律师函',review:'生成合同审查意见',summary:'生成案件摘要',organize:'整理卷宗'};
+function runHome(kind,text,forced){
+  const H=S.home;
+  if(kind==='conflict'){
+    const m=pushAi('home',{skill:'利冲初查',steps:[{t:'读取 clients/ 下 10 份客户档案',st:'run'}]});paintThread('home');
+    setTimeout(()=>{m.steps[0].st='done';m.steps.push({t:'比对拟委托人、相对方与历史事项',st:'run'});paintThread('home')},700);
+    setTimeout(()=>{m.steps[1].st='done';m.sum='已读取 10 份客户档案、3 条利冲检查记录';m.text='按拟委托人「泰和环保」和相对方「上海市生态环境局」比对，没有发现同名记录。以下 2 条相近记录需要你人工判断：';
+      m.html='<div class="prop">'+[['明州银行','相对方字段含「生态环境局」，2025 年行政协议审查'],['启明教育','关联方「泰和咨询」与拟委托人同址']].map(r=>'<div class="org" style="grid-template-columns:minmax(0,1fr)"><span class="org-path"><span class="from">'+r[0]+'</span><span class="to" style="color:var(--muted)">'+r[1]+'</span></span></div>').join('')+'</div>';
+      m.acts=[{act:'saveConflict',label:'记为利冲检查记录',primary:true,mi:S.home.thread.indexOf(m)}];paintThread('home')},1800);
+    return;
+  }
+  if(kind==='draft'){
+    const sk=forced||draftSkill(text),making=sk==='brief'||sk==='letter'||sk==='review';
+    if(H.scope!=='all'){runFromChip(H.scope,sk);return}
+    pushAi('home',{text:(making?'起草文书要落到具体项目。':'「'+skName(sk)+'」要针对具体项目。')+'选一个，助手会读取它的档案和卷宗后开始。',chips:DB.projects.filter(p=>!closed(p)).map(p=>({act:'pickProject',pid:p.id,skill:sk,label:p.name}))});
+    paintThread('home');return;
+  }
+  if(kind==='agenda'){
+    const m=pushAi('home',{steps:[{t:'读取 '+DB.projects.filter(p=>!closed(p)).length+' 个进行中项目的期限和开庭时间',st:'run'}]});
+    paintThread('home');
+    setTimeout(()=>{m.steps[0].st='done';m.sum='已读取 '+DB.projects.filter(p=>!closed(p)).length+' 个进行中项目的期限和开庭时间';m.text='今天 '+cn(TODAY)+'，按紧急程度排列：';m.html='<div class="ai-list">'+agendaItems().slice(0,6).map(agendaRow).join('')+'</div><p class="ai-note">点任意一项可以直接打开对应项目。</p>';paintThread('home')},1100);
+    return;
+  }
+  const m=pushAi('home',{skill:'更新台账',steps:[{t:'读取 3 个项目的 index.md',st:'run'}]});
+  paintThread('home');
+  setTimeout(()=>{m.steps[0].st='done';m.steps.push({t:'读取今天新增的 2 份沟通纪要',st:'run'});paintThread('home')},700);
+  setTimeout(()=>{m.steps[1].st='done';m.steps.push({t:'比对档案，整理要修改的字段',st:'run'});paintThread('home')},1500);
+  setTimeout(()=>{m.steps[2].st='done';m.sum='已读取 3 个项目的档案和 2 份沟通纪要';m.text='有 3 个项目的档案需要更新。勾选要写入的修改，确认后才会动文件。';m.pend='ledger';m.acts=[{act:'writeChanges',label:'写入所选（{n}）',primary:true,count:true,mi:S.home.thread.indexOf(m)},{act:'ignoreChanges',label:'全部忽略',mi:S.home.thread.indexOf(m)}];armPend('ledger',LEDGER_FIX);paintThread('home')},2500);
+}
+function writeChanges(mi){
+  const m=S.home.chat&&S.page==='home'?S.home.thread[mi]:null,ctx=m?'home':S.pid;
+  const msg=m||threads(ctx)[mi],done=[];
+  S.pend.forEach((c,i)=>{if(!S.sel[i])return;const p=proj(c.pid);done.push({pid:p.id,stage:p.stage,next:p.next,notes:p.notes.length});
+    if(c.stage)p.stage=c.stage;if(c.next)p.next=c.next;if(c.note)p.notes.unshift({d:todayISO,title:c.note.title,body:c.note.body,by:'助手'})});
+  S.undo=done;
+  msg.steps.push({t:'写入 '+done.length+' 个 index.md',st:'done'});msg.sum='已读取 3 个项目的档案和 2 份沟通纪要，写入 '+done.length+' 份 index.md';msg.pend=null;msg.text='已写入 '+done.length+' 份档案，台账和左侧项目列表已同步。';
+  msg.html='<div class="file-links">'+done.map(b=>'<button type="button" class="link" data-act="openProject" data-pid="'+b.pid+'">'+ic('file',13)+esc(filePath(proj(b.pid))+'/index.md')+'</button>').join('')+'</div>';
+  msg.acts=[{act:'undoWrite',label:'撤销这次写入',mi:ctx==='home'?S.home.thread.indexOf(msg):threads(ctx).indexOf(msg)}];
+  S.pend=null;toast('已写入 '+done.length+' 份 index.md');render();
+}
+function undoWrite(mi){
+  const ctx=S.home.chat&&S.page==='home'?'home':S.pid,msg=ctx==='home'?S.home.thread[mi]:threads(ctx)[mi];
+  (S.undo||[]).forEach(b=>{const p=proj(b.pid);p.stage=b.stage;p.next=b.next;p.notes.splice(0,Math.max(0,p.notes.length-b.notes))});
+  msg.steps.push({t:'恢复 '+S.undo.length+' 个 index.md',st:'done'});msg.sum='已读取 3 个项目的档案和 2 份沟通纪要；写入 '+S.undo.length+' 份 index.md 后已撤销';msg.text='已撤销，'+S.undo.length+' 份 index.md 回到写入前。';msg.html='';msg.acts=[];S.undo=null;
+  toast('已撤销写入');render();
+}
+function ignoreChanges(mi){
+  const ctx=S.home.chat&&S.page==='home'?'home':S.pid,list=ctx==='home'?S.home.thread:threads(ctx),m=list[mi];
+  m.pend=null;m.text='已忽略，没有修改任何文件。';m.acts=[];S.pend=null;render();
+}
+function saveConflict(mi){
+  const m=S.home.thread[mi];m.acts=[];m.note='已写入 conflict-checks/2026/CHK-2026-0012.md，结论为「需进一步核查」。';
+  CONFLICTS.unshift({t:'泰和环保 · 环境处罚听证',who:'泰和环保',other:'上海市生态环境局',d:0,r:'需进一步核查'});
+  toast('已写入 conflict-checks/2026/CHK-2026-0012.md');paintThread('home');
+}
+function runFromChip(pid,skill){
+  const p=proj(pid),list=threads(pid);
+  list.push({role:'user',text:'给这个项目'+(WHAT[skill]||'起草文书')});
+  go('project',pid);runProject(pid,skill);
+}
+function sendProject(){
+  const pid=S.pid,p=proj(pid),text=(S.adraft[pid]||'').trim(),list=threads(pid);
+  const sk=S.forcedP?S.forcedP.id:detectProject(text,p);
+  list.push({role:'user',text:text||('运行技能：'+skName(sk))});S.adraft[pid]='';S.forcedP=null;render();runProject(pid,sk);
+}
+const skName=id=>{const s=skillById(id)||S.pool.find(x=>x.id===id);return s?s.name:id};
+function detectProject(t,p){return /整理|归档|卷宗|证据目录|重命名/.test(t)?'organize':/摘要|了解|汇报|介绍|案情/.test(t)?'summary':/律师函/.test(t)?'letter':/合同审查|审查/.test(t)?'review':p.type==='诉讼'?'brief':'review'}
+const DOC_SKILL={brief:['起草代理词','代理词'],letter:['起草律师函','律师函'],review:['合同审查意见','合同审查意见']};
+const CHECKS={
+  brief:['合同第 6.3 条原文与付款期限','逾期天数的起算日','《项目验收单》的验收日期'],
+  letter:['委托人的全称与送达地址','催告事项对应的合同条款','发出期限'],
+  review:['合同版本是否为对方最新回传稿','审查意见对应的条款编号','风险等级的判断依据']};
+function runProject(pid,sk){
+  const p=proj(pid),list=threads(pid),idx=()=>list.length-1;
+  if(!skillById(sk)){
+    pushAi(pid,{text:'「'+skName(sk)+'」技能还没有加载。加载后就能用。',chips:[{act:'dlgSkill',label:'加载「'+skName(sk)+'」'}]});
+    paintThread(pid);return;
+  }
+  if(DOC_SKILL[sk]){
+    const m=pushAi(pid,{skill:DOC_SKILL[sk][0],steps:[{t:'读取 案件档案 index.md',st:'run'}]});paintThread(pid);
+    const i=list.indexOf(m),read=sk==='brief'?'读取 03案件材料/证据材料 下的证据目录与庭审提纲':sk==='review'?'读取 03案件材料 下对方回传的合同稿':'读取 03案件材料 下的合同与往来函件',write=sk==='brief'?'按「事实—法律—结论」起草，逐项对应证据编号':sk==='review'?'逐条比对，标出风险等级并给出修改建议':'按本所函件模板起草，事实部分逐项引用材料';
+    setTimeout(()=>{m.steps[0].st='done';m.steps.push({t:read,st:'run'});paintThread(pid)},700);
+    setTimeout(()=>{m.steps[1].st='done';m.steps.push({t:write,st:'run'});paintThread(pid)},1500);
+    setTimeout(()=>{m.steps[2].st='done';m.sum='已读取案件档案和 03案件材料 下的材料';const d=draftFor(p,sk);p.drafts.unshift({name:DOC_SKILL[sk][1]+'-'+todayCompact+'.docx',doc:d,dir:d.dir});S.ptab='doc';
+      if(p.id==='lanshan'||sk!=='brief'){m.text='初稿已生成，保存在 04工作产出/'+(d.dir||'代理意见')+'。以下 3 处需要你核对后定稿：';m.html='<ul class="chk-list">'+CHECKS[sk].map(c=>'<li>'+c+'</li>').join('')+'</ul>';m.acts=[{act:'syncDoc',label:'同步更新档案',primary:true,mi:i},{act:'exportDoc',label:'导出 Word',mi:i}]}
+      else{m.text='档案和卷宗里的材料还不足以成文，初稿里用【待确认】标出了缺口。补充证据材料后，让我接着写。';m.acts=[{act:'exportDoc',label:'导出 Word',mi:i}]}
+      paintThread(pid);render()},2700);
+    return;
+  }
+  if(sk==='summary'){
+    const m=pushAi(pid,{skill:'案件摘要',steps:[{t:'读取案件档案和最近 '+Math.min(5,p.notes.length)+' 条办案记录',st:'run'}]});paintThread(pid);
+    setTimeout(()=>{m.steps[0].st='done';m.sum='已读取案件档案和最近 '+Math.min(5,p.notes.length)+' 条办案记录';m.paras=summaryParas(p);m.note='摘要不写入文件。需要的话，可以接着让我更新档案。';paintThread(pid)},1200);
+    return;
+  }
+  if(sk==='organize'){
+    const m=pushAi(pid,{skill:'整理卷宗',steps:[{t:'扫描案件文件夹',st:'run'}]});paintThread(pid);
+    setTimeout(()=>{m.steps[0].st='done';m.sum='已扫描案件文件夹，比对 01 到 07 卷宗目录';m.text='案件根目录下有 3 个文件没有归位。勾选要执行的操作，确认后才会移动文件。';m.pend='organize';m.acts=[{act:'doOrganize',label:'执行所选（{n}）',primary:true,count:true,mi:list.indexOf(m)},{act:'ignoreChanges',label:'暂不整理',mi:list.indexOf(m)}];armPend('organize',ORG_FIX);paintThread(pid)},900);
+    return;
+  }
+}
+function doOrganize(mi){
+  const list=threads(S.pid),m=list[mi],n=selCount();
+  m.steps.push({t:'移动 2 个文件、重命名 1 个，写入 07归档区/整理日志.md',st:'done'});m.sum='已扫描案件文件夹；整理 '+n+' 个文件并写入整理日志';m.pend=null;m.text='已整理 '+n+' 个文件。原件都可以在 07归档区/整理日志.md 里追溯。';m.acts=[];S.pend=null;
+  toast('已整理 '+n+' 个文件');render();
+}
+function syncDoc(mi){
+  const p=proj(S.pid),m=threads(p.id)[mi];
+  p.next='核对代理词引证的法条与证据编号，开庭前 3 天定稿';p.notes.unshift({d:todayISO,title:'生成代理词初稿',body:'已由「起草代理词」生成初稿，待核对 3 处事实与引证。',by:'助手'});
+  m.acts=[{act:'exportDoc',label:'导出 Word',mi}];m.note='档案已更新：下一步和办案记录各 1 处。';toast('已写入 '+filePath(p)+'/index.md');render();
+}
+/* ===== 项目：卷宗 + 档案 + 助手 ===== */
+function projectView(){
+  const p=proj(S.pid);
+  return '<div class="proj'+(S.noTree?' no-tree':'')+(S.noAssist?' no-assist':'')+'">'+(S.noTree?'':ptree(p))+'<section class="pdoc">'+ptabs(p)+(S.ptab==='doc'?docFile(p):docView(p))+'</section>'+(S.noAssist?'':passist(p))+'</div>';
+}
+function treeNodes(p,nodes,lv){
+  if(!nodes||!nodes.length)return'';
+  return nodes.map(n=>{
+    if(n.c){
+      const key=p.id+'/'+n.n,open=S.ptree[key]??n.o;
+      return '<div class="trow" data-open="'+open+'" data-name="'+esc(n.n)+'" style="--lv:'+lv+'"><button type="button" class="tcaret" data-act="ptreeToggle" aria-expanded="'+open+'" aria-label="'+(open?'收起':'展开')+esc(n.n)+'">'+ic('chevronRight',13)+'</button><button type="button" class="tw" data-act="ptreeToggle">'+ic(open?'folderOpen':'folder',14)+'<span class="fname">'+esc(n.n)+'</span></button>'+(n.c.length?'<span class="tbadge">'+n.c.length+'</span>':'')+'</div><div class="tkids" data-open="'+open+'">'+treeNodes(p,n.c,lv+1)+'</div>';
+    }
+    return '<div class="trow" style="--lv:'+lv+'"><span class="tcaret"></span><button type="button" class="tw" data-act="openFile" data-name="'+esc(n.n)+'">'+ic('file',14)+'<span class="fname">'+esc(n.n)+'</span></button></div>';
+  }).join('');
+}
+function ptree(p){
+  return '<div class="ptree"><div class="pane-head"><span>卷宗</span><button type="button" class="iconbtn" data-act="paneTree" title="收起卷宗" aria-label="收起卷宗">'+ic('panelLeft',15)+'</button></div>'+
+    '<div class="trow" data-file="doc" aria-current="page" style="--lv:0"><span class="tcaret"></span><button type="button" class="tw" data-act="ptabGo" data-tab="file">'+ic('file',15)+'<span class="fname">案件档案</span></button><span class="tbadge">index.md</span></div>'+
+    treeNodes(p,p.files,1)+
+    (p.files.length?'':'<p class="tree-empty">除了 index.md，这个文件夹还没有其他内容。'+(p.type==='诉讼'?'运行「整理卷宗」时，会按需创建 01 到 07 目录。':'把材料放进来之后，助手就能读取。')+'</p>')+'</div>';
+}
+function ptabs(p){
+  return '<div class="ptabs" role="tablist" aria-label="项目内容"><button type="button" class="ptab" role="tab" aria-selected="'+(S.ptab==='file')+'" data-act="ptabGo" data-tab="file">档案</button><button type="button" class="ptab" role="tab" aria-selected="'+(S.ptab==='doc')+'" data-act="ptabGo" data-tab="doc">文稿'+(p.drafts.length?' · '+p.drafts.length:'')+'</button>'+
+    '<span class="gap"></span><span class="crumb">'+esc(p.folder)+ic('chevronRight',12)+'<span>'+esc(p.name)+'</span></span>'+
+    (S.noTree?'<button type="button" class="iconbtn" data-act="paneTree" title="打开卷宗" aria-label="打开卷宗">'+ic('panelLeft',15)+'</button>':'')+
+    '<button type="button" class="iconbtn" data-act="finder" title="在 Finder 中显示" aria-label="在 Finder 中显示">'+ic('external',15)+'</button>'+
+    (S.noAssist?'<button type="button" class="iconbtn" data-act="paneAssist" title="打开助手" aria-label="打开助手">'+ic('panelRight',15)+'</button>':'')+'</div>';
+}
+const FIELD_LABEL={client:'委托人',caseNo:'案号',court:'法院 / 机构',stage:'阶段',next:'下一步',deadline:'关键期限'};
+function fieldRow(p,key,label,kind){
+  const v=p[key]||'';
+  if(kind==='static')return '<dt>'+label+'</dt><dd>'+esc(v)+'</dd>';
+  return '<dt>'+label+'</dt><dd><button type="button" class="fedit" data-act="editField" data-key="'+key+'" data-kind="'+(kind||'text')+'" title="修改'+label+'"><span class="val'+(v?'':' empty')+'">'+(v?esc(v):'待补充')+'</span><span class="fedit-ic">'+ic('pencil',13)+'</span></button></dd>';
+}
+function dateCell(p,key){
+  const v=p[key],n=v?until(v):null;
+  const cls=n==null?'is-empty':n<0?'is-late':n<=7?'is-soon':'';
+  const sub=n==null?'未填写':n<0?'逾期 '+(-n)+' 天':n===0?'今天':rel(n);
+  return '<div class="'+cls+'"><small>'+(key==='hearing'?dateKind(p):'关键期限')+'</small><button type="button" class="fedit" data-act="editField" data-key="'+key+'" data-kind="date" title="修改'+(key==='hearing'?dateKind(p):'关键期限')+'"><strong>'+(v?esc(whenFull(v)+(key==='hearing'&&p.hearingTime?' '+p.hearingTime:'')):'待补充')+'</strong><span class="fedit-ic">'+ic('pencil',13)+'</span></button><em>'+sub+'</em></div>';
+}
+function rawIndex(p){
+  const k=(key,val)=>val?key+': '+val+'\n':'';
+  return '---\ntitle: '+p.name+(p.sub?' '+p.sub:'')+'\nmodule: '+(p.type==='诉讼'?'litigation':'non_litigation')+'\n'+k('client_name',p.client)+k('case_number',p.caseNo)+k('court',p.court)+k('procedure',p.proc)+k('status',p.stage)+k('hearing_date',p.hearing)+k('limitation_deadline',p.deadline)+k('next_task',p.next)+'---\n\n# '+p.name+(p.sub?' '+p.sub:'')+'\n\n## 办案记录\n\n'+(p.notes.length?p.notes.map(n=>'### '+n.d+' '+n.title+'\n'+n.body).join('\n\n'):'（还没有记录）');
+}
+function docView(p){
+  return '<div class="doc-scroll"><article class="doc"><h1>'+esc(p.name)+'</h1>'+(p.sub?'<p class="muted" style="margin-top:2px">'+esc(p.sub)+(p.proc?' · '+p.proc:'')+'</p>':'')+
+    (p.fresh?'<div class="notice" style="margin-top:14px;margin-bottom:0">'+ic('sparkle',16)+'<span class="grow">这份 index.md 是刚按模板创建的。先填基本信息，之后的进展都记在这里。</span></div>':'')+
+    '<dl class="kv">'+fieldRow(p,'type','类型','static')+fieldRow(p,'client','委托人')+fieldRow(p,'caseNo','案号')+fieldRow(p,'court',p.type==='诉讼'?'法院':'机构')+'</dl>'+
+    '<div class="dl">'+dateCell(p,'hearing')+dateCell(p,'deadline')+'</div>'+
+    '<dl class="kv" style="margin-top:16px">'+fieldRow(p,'stage','阶段','select')+fieldRow(p,'next','下一步')+'</dl>'+
+    notesSection(p)+srcBar(p)+'</article></div>';
+}
+function notesSection(p){
+  let h='<div class="sec-h"><span>办案记录<span class="sub">按日期倒序，写进 index.md</span></span><button type="button" class="btn btn-sm" data-act="noteToggle" aria-expanded="'+S.noteOpen+'">'+ic('plus',14)+'记一笔</button></div>';
+  if(S.noteOpen)h+='<form class="note-form" data-form="note"><textarea class="ta" data-model="noteText" rows="3" aria-label="新的办案记录" placeholder="这一笔记了什么？例如：与对方律师通话，对方同意下周提交调解方案。">'+esc(S.noteText||'')+'</textarea><div class="bar"><span>⌘ / Ctrl + Enter 保存，Esc 取消</span><span style="display:flex;gap:6px;flex:none"><button type="button" class="btn btn-sm" data-act="noteToggle">取消</button><button type="submit" class="btn btn-sm btn-primary"'+(S.noteText&&S.noteText.trim()?'':' disabled')+'>保存记录</button></span></div></form>';
+  h+='<ul class="tl">'+(p.notes.length?p.notes.map(n=>'<li><time>'+esc(n.d.slice(5)).replace('-','/')+'</time><div>'+(n.title?'<strong>'+esc(n.title)+'<span class="who">'+(n.by||'你')+'</span></strong>':'')+'<p>'+esc(n.body)+'</p></div></li>').join(''):'<li class="tl-empty"><span>还没有办案记录。点「记一笔」手动添加，或让助手从材料里整理。</span><button type="button" class="btn btn-sm" data-act="noteToggle">'+ic('plus',13)+'记一笔</button></li>')+'</ul>';
+  return h;
+}
+function saveNote(){
+  const p=proj(S.pid),t=(S.noteText||'').trim();
+  if(!t)return;
+  p.notes.unshift({d:todayISO,title:'',body:t,by:'你'});S.noteOpen=false;S.noteText='';
+  toast('已写入 '+filePath(p)+'/index.md');render();
+}
+function srcBar(p){
+  return '<div class="src"><code>'+esc(filePath(p))+'/index.md</code>'+(p.ext?'<span class="tag tag-info">工作区之外</span>':'')+'<span>今天更新</span><span class="src-links"><button type="button" class="link" data-act="rawToggle" aria-pressed="'+S.rawOpen+'">'+(S.rawOpen?'收起源文件':'查看源文件')+'</button><button type="button" class="link" data-act="finder">在 Finder 中显示</button></span></div>'+
+    (S.rawOpen?'<pre class="raw">'+esc(rawIndex(p))+'</pre>':'');
+}
+function docFile(p){
+  if(!p.drafts.length)return '<div class="doc-scroll"><div class="dock">'+ic('file',28)+'<h2>还没有文稿</h2><p>在右侧让助手起草，或把 Word 文件放进 04工作产出。</p></div></div>';
+  const d=p.drafts[0],doc=d.doc&&d.doc.body?d.doc:DOC[(d.doc||d).kind];
+  return '<div class="doc-scroll"><div class="docbar"><span class="grow">保存于 <strong>04工作产出/'+esc(d.dir||'代理意见')+'/'+esc(d.name)+'</strong>'+(p.drafts.length>1?'　另有 '+(p.drafts.length-1)+' 份':'')+'</span><button type="button" class="btn btn-sm" data-act="exportDoc">'+ic('download',14)+'导出 Word</button></div>'+
+    '<article class="docfile"><h2>'+esc(doc.title)+'</h2><p class="sub">'+esc(doc.sub)+'</p>'+doc.body.map(b=>b[0]==='h3'?'<h3>'+esc(b[1])+'</h3>':b[0]==='sign'?'<p class="sign">'+esc(b[1])+'</p>':'<p class="'+b[0]+'">'+esc(b[1])+'</p>').join('')+'</article>'+
+    '<p class="ai-note">示例内容，由技能生成，需律师核对后使用。</p></div>';
+}
+function passist(p){
+  const list=threads(p.id),lit=p.type==='诉讼';
+  const chips=S.skills.filter(s=>s.on&&(s.scope==='all'||s.scope===(lit?'lit':'nonlit'))).map(s=>'<button type="button" class="chip" data-act="runSkill" data-skill="'+s.id+'" data-ctx="'+p.id+'" title="'+esc(s.when)+'">'+esc(s.name)+'</button>').join('');
+  return '<aside class="passist" aria-label="助手"><div class="ahead">'+ic('bot',17)+'助手<small>只读取这个项目</small><span class="gap"></span><button type="button" class="iconbtn" data-act="paneAssist" title="收起助手" aria-label="收起助手">'+ic('panelRight',15)+'</button></div>'+
+    '<div class="achips">'+chips+'<button type="button" class="chip chip-add" data-act="nav" data-page="skills">更多技能</button></div>'+
+    '<div class="athread" id="aThread">'+(list.length?threadHTML(list):'<div class="aempty"><strong>要起草文书，还是了解案情？</strong>点上面的技能，或直接在下面说。</div>')+'</div>'+
+    '<form class="acomposer" data-form="send" data-ctx="'+p.id+'"><div class="box"><textarea data-model="draft" data-ctx="'+p.id+'" rows="2" aria-label="就这个项目告诉助手要做什么" placeholder="就这个项目，想让助手做什么？">'+esc(S.adraft[p.id]||'')+'</textarea><div class="bar"><span>读取任何文件前会先告诉你</span><button type="submit" class="send" aria-label="发送"'+((S.adraft[p.id]||'').trim()?'':' disabled')+'>'+ic('arrowUp',16)+'</button></div></div></form></aside>';
+}
+function editField(btn,pid,key,kind){
+  const p=proj(pid),old=p[key]||'',label=key==='hearing'?dateKind(p):(FIELD_LABEL[key]||key);
+  let el;
+  if(kind==='select'){el=document.createElement('select');el.className='sel sel-sm';el.innerHTML='<option value="">（未选择）</option>'+(p.type==='诉讼'?STAGES['诉讼']:STAGES['非诉']).map(s=>'<option'+(s===old?' selected':'')+'>'+s+'</option>').join('')}
+  else if(kind==='date'){el=document.createElement('input');el.type='date';el.className='inp inp-sm'}
+  else{el=document.createElement('input');el.type='text';el.className='inp inp-sm';el.placeholder='待补充'}
+  el.value=old;el.setAttribute('aria-label',label);
+  const host=btn.parentElement;host.textContent='';host.appendChild(el);el.focus();if(kind!=='select'&&kind!=='date')el.select();
+  let shut=false;
+  const done=save=>{if(shut)return;shut=true;const v=(el.value||'').trim();
+    if(save&&v!==old){p[key]=v||null;p.fresh=false;toast('已写入 '+filePath(p)+'/index.md')}
+    render()};
+  el.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();done(true)}else if(e.key==='Escape'){e.preventDefault();done(false)}});
+  el.addEventListener('change',()=>{if(kind==='select')done(true)});
+  el.addEventListener('blur',()=>done(true));
+}
+/* ===== 台账 / 日程 ===== */
+function seg(act,items,cur){return '<div class="lseg" role="group">'+items.map(([k,t])=>'<button type="button" data-act="'+act+'" data-x="'+k+'" aria-pressed="'+(cur===k)+'">'+t+'</button>').join('')+'</div>'}
+function ledgerView(){
+  const L=S.ledger;let body='';
+  if(L.tab==='projects')body='<div class="lbar">'+seg('ledgerFilter',[['all','全部'],['late','已逾期'],['soon','7 天内'],['closed','已结案']],L.filter)+'<div class="lsearch">'+ic('search',15)+'<input class="inp" type="search" data-model="q" aria-label="搜索项目、客户或案号" placeholder="搜索项目、客户或案号" value="'+esc(L.q)+'"></div></div>'+
+    '<div class="twrap" id="ltable">'+ledgerTable()+'</div><p class="lhint">有新材料没时间逐行改？<button type="button" class="link" data-act="aiLedger">让助手更新台账</button></p>';
+  else if(L.tab==='clients')body='<div class="twrap">'+clientsTable()+'</div>';
+  else body='<div class="twrap">'+conflictTable()+'</div>';
+  return '<div class="page"><header class="page-head"><div><h1 class="page-title">台账</h1><p class="page-sub">每一行就是一个项目文件夹里的 index.md。在这里改，就是改那份文件。</p></div><div class="page-actions"><button type="button" class="btn" data-act="exportCsv">'+ic('download',15)+'导出 CSV</button><button type="button" class="btn" data-act="dlg" data-name="newproject">'+ic('folderPlus',15)+'新建项目</button></div></header>'+
+    '<div class="ltabs" role="tablist" aria-label="台账视图">'+[['projects','项目台账'],['clients','客户与合同'],['conflict','利冲检查']].map(([k,t])=>'<button type="button" role="tab" aria-selected="'+(L.tab===k)+'" data-act="ledgerTab" data-x="'+k+'">'+t+'</button>').join('')+'</div>'+body+'</div>';
+}
+function ledgerFiltered(){
+  const L=S.ledger,q=L.q.trim(),ds=p=>[p.deadline,p.hearing].filter(Boolean).map(until);
+  let ps=DB.projects.slice();
+  if(L.filter==='late')ps=ps.filter(p=>!closed(p)&&ds(p).some(n=>n<0));
+  if(L.filter==='soon')ps=ps.filter(p=>!closed(p)&&ds(p).some(n=>n>=0&&n<=7));
+  if(L.filter==='closed')ps=ps.filter(closed);
+  if(q)ps=ps.filter(p=>(p.name+' '+p.client+' '+p.caseNo+' '+p.stage).includes(q));
+  return ps.sort((a,b)=>Number(closed(a))-Number(closed(b))||(nextDate(a)||'9999').localeCompare(nextDate(b)||'9999'));
+}
+function cellBtn(p,key,kind,wrap){const v=p[key]||'';return '<button type="button" class="cell" data-act="cellEdit" data-pid="'+p.id+'" data-key="'+key+'" data-kind="'+kind+'" title="点击修改"><span class="val'+(wrap?' wrap':'')+(v?'':' empty')+'">'+(v?esc(v):'待补充')+'</span></button>'}
+function dateBtn(p,key){const v=p[key],n=v?until(v):null,cls=!closed(p)&&n!=null&&n<0?'v-late':!closed(p)&&n!=null&&n<=7?'v-soon':'';
+  return '<button type="button" class="cell" data-act="cellEdit" data-pid="'+p.id+'" data-key="'+key+'" data-kind="date" title="点击修改"><span class="val '+cls+'">'+(v?esc(v):'—')+'</span></button>'}
+function ledgerTable(){
+  const ps=ledgerFiltered(),L=S.ledger;
+  if(!ps.length)return '<div class="dock" style="min-height:220px;border:1px dashed var(--line);border-radius:var(--r-m)"><h2>'+(L.q?'没有匹配「'+esc(L.q)+'」的项目':'这个筛选下没有项目')+'</h2><p>台账里的每一行都来自一个项目文件夹。</p>'+(L.q||L.filter!=='all'?'<button type="button" class="btn" data-act="ledgerReset">显示全部</button>':'')+'</div>';
+  return '<table class="table t-projects"><caption class="sr">项目台账</caption><thead><tr><th scope="col">项目</th><th scope="col" class="col-client">客户</th><th scope="col">阶段</th><th scope="col">关键期限</th><th scope="col">开庭 / 交付</th><th scope="col">下一步</th><th scope="col" class="num">应收 / 已收</th></tr></thead><tbody>'+
+    ps.map(p=>'<tr'+(closed(p)?' class="is-closed"':'')+'><td><button type="button" class="pname" data-act="openProject" data-pid="'+p.id+'">'+esc(p.name)+'</button><span class="psub">'+esc([p.sub,p.proc].filter(Boolean).join(' · ')||p.type)+' · '+esc(p.folder)+'/</span></td>'+
+    '<td class="col-client">'+cellBtn(p,'client','text')+'</td><td>'+cellBtn(p,'stage','select')+'</td><td>'+dateBtn(p,'deadline')+'</td><td>'+dateBtn(p,'hearing')+'</td><td>'+(closed(p)&&!p.next?'<span class="val empty-cell">—</span>':cellBtn(p,'next','text',true))+'</td>'+
+    '<td class="num">'+(p.fee?money(p.fee[0])+' / '+money(p.fee[1]):'—')+'</td></tr>').join('')+'</tbody></table>';
+}
+function clientsTable(){
+  const map=new Map();
+  DB.projects.forEach(p=>{if(!p.client)return;const o=map.get(p.client)||{name:p.client,ps:[],fee:[0,0]};o.ps.push(p);if(p.fee){o.fee[0]+=p.fee[0];o.fee[1]+=p.fee[1]}map.set(p.client,o)});
+  return '<table class="table" style="min-width:760px"><caption class="sr">客户与合同</caption><thead><tr><th scope="col">客户</th><th scope="col" class="num">项目数</th><th scope="col">项目</th><th scope="col" class="num">应收</th><th scope="col" class="num">已收</th><th scope="col">收款</th></tr></thead><tbody>'+
+    [...map.values()].map(o=>'<tr><td><strong>'+esc(o.name)+'</strong></td><td class="num">'+o.ps.length+'</td><td class="val-wrap">'+o.ps.map(p=>'<button type="button" class="link" data-act="openProject" data-pid="'+p.id+'">'+esc(p.name)+'</button>').join('、')+'</td><td class="num">'+money(o.fee[0])+'</td><td class="num">'+money(o.fee[1])+'</td><td>'+(o.fee[1]>=o.fee[0]?'已结清':'部分收款')+'</td></tr>').join('')+'</tbody></table>';
+}
+const CONFLICTS=[
+  {t:'临港智造 · 股权转让专项',who:'临港智造',other:'明州投资',d:0,r:'需进一步核查'},
+  {t:'星桥资本 · 股权激励协议',who:'星桥资本',other:'激励对象（32 人）',d:-4,r:'无冲突'},
+  {t:'恒悦地产 · 尽职调查',who:'恒悦地产',other:'交易对方（待定）',d:-39,r:'需进一步核查'}
+];
+function conflictTable(){
+  return '<table class="table" style="min-width:760px"><caption class="sr">利冲检查</caption><thead><tr><th scope="col">检查主题</th><th scope="col">拟委托人</th><th scope="col">相对方</th><th scope="col">检查日期</th><th scope="col">结论</th></tr></thead><tbody>'+
+    CONFLICTS.map(c=>'<tr><td><strong>'+esc(c.t)+'</strong></td><td>'+esc(c.who)+'</td><td>'+esc(c.other)+'</td><td>'+esc(stamp(c.d))+'</td><td><span class="tag '+(c.r==='无冲突'?'tag-ok':'tag-warn')+'">'+c.r+'</span></td></tr>').join('')+'</tbody></table>';
+}
+function calendar(){
+  const base=new Date(TODAY.getFullYear(),TODAY.getMonth()+S.agendaM,1),y=base.getFullYear(),m=base.getMonth();
+  const lead=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate(),byDay={};
+  agendaItems().forEach(i=>{(byDay[i.date]=byDay[i.date]||[]).push(i)});
+  const here=S.agendaM===0;
+  let cells='';
+  for(let i=0;i<lead;i++)cells+='<span class="cal-day is-blank" aria-hidden="true"></span>';
+  for(let d=1;d<=days;d++){
+    const ds=y+'-'+pad(m+1)+'-'+pad(d),ev=byDay[ds]||[],late=ev.some(i=>i.date<todayISO);
+    cells+='<button type="button" class="cal-day'+(here&&d===TODAY.getDate()?' is-today':'')+(S.agendaDay===ds?' is-sel':'')+'" data-act="agendaDay" data-date="'+ds+'" aria-pressed="'+(S.agendaDay===ds)+'" aria-label="'+(m+1)+' 月 '+d+' 日'+(ev.length?'，'+ev.length+' 项':'')+'"><span>'+d+'</span>'+(ev.length?'<i class="'+(late?'late':'')+'"></i>':'')+'</button>';
+  }
+  return '<aside class="cal" aria-label="月历"><div class="cal-head"><button type="button" class="iconbtn" data-act="agendaPrev" aria-label="上个月">'+ic('chevronRight',15)+'</button><strong>'+y+' 年 '+(m+1)+' 月</strong><button type="button" class="iconbtn" data-act="agendaNext" aria-label="下个月">'+ic('chevronRight',15)+'</button></div>'+
+    '<div class="cal-grid" aria-hidden="true">'+WD.map(w=>'<span class="cal-wd">'+w+'</span>').join('')+cells+'</div>'+
+    '<p class="cal-legend"><span><i></i>有事项</span><span><i class="late"></i>已逾期</span>'+(S.agendaDay?'<button type="button" class="link" data-act="agendaClear" style="margin-left:auto">清除筛选</button>':here?'':'<button type="button" class="link" data-act="agendaClear" style="margin-left:auto">回到本月</button>')+'</p></aside>';
+}
+function agendaView(){
+  const all=agendaItems(),items=S.agendaDay?all.filter(i=>i.date===S.agendaDay):all;
+  const bucket=i=>{const n=until(i.date);return n<0?'已逾期':n===0?'今天':n<=7?'7 天内':'更晚'};
+  const pick=S.agendaDay?[['已逾期','需要马上处理'],['今天',''],['7 天内',''],['更晚','']].filter(([k])=>items.some(i=>bucket(i)===k)).map(([k,note])=>[k,note]):[['已逾期','需要马上处理'],['今天',''],['7 天内',''],['更晚','']];
+  const groups=pick.map(([k,note])=>{const list=items.filter(i=>bucket(i)===k);
+    return list.length?'<section class="aday"><h2>'+k+(note?'<small>'+note+'</small>':'')+'<small style="margin-left:auto">'+list.length+' 项</small></h2>'+list.map(agendaRow).join('')+'</section>':''}).join('');
+  const day=S.agendaDay?parse(S.agendaDay):null;
+  return '<div class="page"><header class="page-head"><div><h1 class="page-title">日程</h1><p class="page-sub">开庭、交付和关键期限都来自各项目的档案。改档案，这里会跟着变。</p></div></header>'+
+    '<div class="agenda-page"><div class="agenda-list">'+(day?'<div class="aday-pick">'+when(S.agendaDay)+' '+WD[day.getDay()]+' · '+items.length+' 项<button type="button" class="link" data-act="agendaClear">显示全部</button></div>':'')+
+    (groups||'<div class="dock"><h2>'+(day?'这一天没有日程':'近期没有日程')+'</h2><p>在项目档案里填开庭或交付日期，就会出现在这里。</p></div>')+'</div>'+calendar()+'</div></div>';
+}
+
+/* ===== 技能 / 设置 ===== */
+function skillsView(){
+  return '<div class="page"><header class="page-head"><div><h1 class="page-title">技能</h1><p class="page-sub">技能是一份写给助手的 SKILL.md，放在工作区的 .legalbiz/skills 里。直接说需求，助手会自动选用；也可以在对话框里输入 / 指定。</p></div><div class="page-actions"><button type="button" class="btn" data-act="dlg" data-name="addskill">'+ic('folderOpen',15)+'加载技能文件夹</button><button type="button" class="btn" data-act="newSkill">'+ic('plus',15)+'新建技能</button></div></header>'+
+    '<div class="skills-grid" data-od-id="skill-cards">'+S.skills.map(s=>'<article class="skill'+(s.on?'':' off')+'" data-od-id="skill-'+s.id+'"><div class="skill-top">'+ic('layers',18)+'<h2>'+esc(s.name)+'</h2><span class="tag tag-soft">工作区</span><button type="button" class="switch" role="switch" aria-checked="'+s.on+'" data-act="skillToggle" data-id="'+s.id+'" aria-label="启用'+esc(s.name)+'"></button></div>'+
+    '<p class="when">'+esc(s.when)+'</p><dl class="skill-meta"><dt>需要</dt><dd>'+esc(s.needs)+'</dd><dt>产出</dt><dd>'+esc(s.out)+'</dd><dt>写入</dt><dd>'+esc(s.writes)+'</dd></dl>'+
+    '<div class="skill-foot"><span class="grow"></span><button type="button" class="btn btn-sm" data-act="skillSrc" data-id="'+s.id+'">查看 SKILL.md</button><button type="button" class="btn btn-sm" data-act="skillRun" data-id="'+s.id+'">运行</button></div></article>').join('')+'</div></div>';
+}
+function skillMd(s){
+  if(SKILL_MD[s.id])return SKILL_MD[s.id];
+  return '---\n名称: '+s.name+'\n适用: '+s.when+'\n需要: '+s.needs+'\n产出: '+s.out+'\n写入档案: '+s.writes+'\n---\n\n## 步骤\n'+s.steps.map((t,i)=>(i+1)+'. '+t).join('\n');
+}
+function settingsView(){
+  const T=S.settings;
+  const sw=(key,on,label)=>'<button type="button" class="switch" role="switch" aria-checked="'+!!on+'" data-act="setToggle" data-key="'+key+'" aria-label="'+label+'"></button>';
+  const ck=(key,on,label,small)=>'<label class="check"><input type="checkbox" data-model="setck" data-key="'+key+'"'+(on?' checked':'')+'><span>'+label+'<small>'+small+'</small></span></label>';
+  return '<div class="page"><header class="page-head"><div><h1 class="page-title">设置</h1><p class="page-sub">只列出和项目、档案、助手有关的设置。</p></div></header><div class="settings">'+
+    '<section class="set-sec first" data-od-id="set-workspace"><h2>工作区</h2><p>工作区就是一个文件夹，换电脑时整个拷走即可。</p>'+
+    '<div class="set-row"><div class="txt"><strong>'+esc(S.ws.name)+'</strong><small>'+esc(S.ws.path)+'</small></div><button type="button" class="btn btn-sm" data-act="finder">在 Finder 中显示</button></div>'+
+    '<div class="set-row set-block"><strong style="display:block;font-weight:600">哪些文件夹算项目</strong><small style="display:block;margin-top:2px;font-size:12px;color:var(--muted)">勾选的范围里，新出现的文件夹会被当作项目。</small>'+
+    ck('cat',T.cat,'一级分类文件夹里的子文件夹','例如「诉讼」「非诉」下面的每个文件夹。')+ck('root',T.root,'工作区根目录下的文件夹','已经放在根目录的案件文件夹也算。')+ck('matters',T.matters,'旧版 matters/年度/ 目录','兼容之前用应用新建的案件。')+'<small style="display:block;margin-top:10px;font-size:12px;line-height:1.6;color:var(--muted)">不在这些范围里的文件夹，点侧栏的「添加项目文件夹」手动登记；放在工作区之外的文件夹也可以。</small></div></section>'+
+    '<section class="set-sec" data-od-id="set-auto"><h2>自动建档</h2><p>发现新的项目文件夹时，按模板创建一份最基础的 index.md。</p>'+
+    '<div class="set-row"><div class="txt"><strong>新文件夹自动建档</strong><small>创建后会提示，可以撤销。不改动文件夹里已有的文件。</small></div>'+sw('auto',T.auto,'新文件夹自动建档')+'</div>'+
+    '<div class="set-row"><div class="txt"><strong>档案模板</strong><small>字段就是台账的列，正文就是办案记录。</small></div><button type="button" class="btn btn-sm" data-act="dlg" data-name="template">查看模板</button></div></section>'+
+    '<section class="set-sec" data-od-id="set-assistant"><h2>助手</h2><p>读取和写入都先经过你。</p>'+
+    '<div class="set-row"><div class="txt"><strong>AI 服务</strong><small>密钥保存在系统钥匙串，不放进工作区。</small></div><span class="tag tag-ok">豆包 · 已连接</span><button type="button" class="btn btn-sm" data-act="demoEdit">更换</button></div>'+
+    '<div class="set-row"><div class="txt"><strong>写入文件前先确认</strong><small>助手先列出要改的内容，你确认后才写入。</small></div>'+sw('confirm',T.confirm,'写入文件前先确认')+'</div>'+
+    '<div class="set-row"><div class="txt"><strong>自动选用技能</strong><small>助手按你的描述选用已启用的技能。关闭后只能点选，或输入 / 指定。</small></div>'+sw('autoSkill',T.autoSkill,'自动选用技能')+'</div>'+
+    '<div class="set-row"><div class="txt"><strong>技能目录</strong><small>工作区共享的技能放在这里；个人技能库在 ~/Documents/法律技能。</small></div><code>.legalbiz/skills/</code><button type="button" class="btn btn-sm" data-act="nav" data-page="skills">管理技能</button></div></section>'+
+    '</div></div>';
+}
+
+/* ===== 弹层 ===== */
+function openDlg(name,arg){
+  S.dlgArg=arg;
+  const x='<button type="button" class="iconbtn" data-act="closeDlg" aria-label="关闭">'+ic('x',17)+'</button>';
+  let h='';
+  if(name==='workspace'){
+    const others=RECENT_WS.filter(w=>!S.ws||w.name!==S.ws.name);
+    h='<div class="dlg-head"><h2>工作区</h2>'+x+'</div><div class="dlg-body"><p><strong>'+esc(S.ws.name)+'</strong><br><span class="muted" style="font-size:13px">'+esc(S.ws.path)+'</span></p>'+
+      (others.length?'<p class="muted">其他工作区</p>'+others.map(w=>'<button type="button" class="pick" data-act="switchWs" data-name="'+esc(w.name)+'"><strong>'+ic('folder',16)+esc(w.name)+'</strong><small>'+esc(w.path)+'</small><span class="btn btn-sm">打开</span></button>').join(''):'')+
+      '<p class="muted" style="margin-top:14px">工作区是一个普通文件夹。换一台电脑，打开同一个文件夹就能接着用。</p></div>'+
+      '<div class="dlg-foot"><button type="button" class="btn btn-ghost" style="margin-right:auto" data-act="closeWs">关闭工作区</button><button type="button" class="btn" data-act="demoPick">选择文件夹</button><button type="button" class="btn btn-primary" data-act="demoPick">新建工作区</button></div>';
+  }
+  else if(name==='newproject'){npOpen();paintNp();return}
+  else if(name==='addskill'){
+    const avail=S.pool.filter(s=>!skillById(s.id));
+    h='<div class="dlg-head"><h2>加载技能</h2>'+x+'</div><div class="dlg-body"><p class="muted">在 .legalbiz/skills 和个人技能库里找到这些还没加载的技能：</p>'+
+      (avail.length?avail.map(s=>'<button type="button" class="pick" data-act="loadSkill" data-id="'+s.id+'"><strong>'+ic('layers',16)+esc(s.name)+'</strong><small>'+esc(s.when)+'</small><span class="btn btn-sm">加载</span></button>').join(''):'<p>没有新的技能。把技能文件夹放进 .legalbiz/skills 后会出现在这里。</p>')+
+      '<p class="muted" style="margin-top:14px">一个技能文件夹里要有一份 SKILL.md，写明适用场景、步骤和产出。</p></div>'+
+      '<div class="dlg-foot"><button type="button" class="btn" data-act="demoPick">选择技能文件夹</button><button type="button" class="btn btn-primary" data-act="closeDlg">完成</button></div>';
+  }
+  else if(name==='skillsrc'){
+    const s=skillById(arg)||S.skills[0];
+    h='<div class="dlg-head"><h2>'+esc(s.name)+'</h2>'+x+'</div><div class="dlg-body"><p class="muted" style="overflow-wrap:anywhere">.legalbiz/skills/'+esc(s.name)+'/SKILL.md</p><pre class="raw">'+esc(skillMd(s))+'</pre></div><div class="dlg-foot"><button type="button" class="btn" data-act="demoEdit">用编辑器打开</button><button type="button" class="btn btn-primary" data-act="closeDlg">关闭</button></div>';
+  }
+  else if(name==='newskill'){
+    h='<form data-form="newskill" novalidate><div class="dlg-head"><h2>新建技能</h2>'+x+'</div><div class="dlg-body">'+
+      '<label class="field">名称<input class="inp" name="name" required aria-describedby="ns-err" placeholder="例如：起草催告函"></label><p id="ns-err" class="field-error" role="alert" hidden>请填写技能名称。</p>'+
+      '<label class="field">什么时候用<textarea class="ta" name="when" rows="2" placeholder="一句话说明适用场景"></textarea></label>'+
+      '<label class="field">步骤，每行一步<textarea class="ta" name="steps" rows="5" placeholder="读取案件档案，确认…&#10;按本所模板起草…"></textarea></label>'+
+      '<p class="muted">保存为 .legalbiz/skills/名称/SKILL.md，之后可以直接改这份文件。</p></div>'+
+      '<div class="dlg-foot"><button type="button" class="btn" data-act="closeDlg">取消</button><button type="submit" class="btn btn-primary">创建技能</button></div></form>';
+  }
+  else{
+    const tpl='---\ntitle: {文件夹名称}\nmodule: {按所在文件夹识别}\nclient_name:\ncase_number:\ncourt:\nstatus:\nhearing_date:\nlimitation_deadline:\nnext_task:\n---\n\n# {文件夹名称}\n\n## 办案记录\n\n### {日期} {标题}\n{记录内容}\n';
+    h='<div class="dlg-head"><h2>档案模板</h2>'+x+'</div><div class="dlg-body"><p class="muted" style="overflow-wrap:anywhere">.legalbiz/templates/index.md。新文件夹的 index.md 按这份模板生成。</p><pre class="raw">'+esc(tpl)+'</pre></div><div class="dlg-foot"><button type="button" class="btn" data-act="demoEdit">编辑模板</button><button type="button" class="btn btn-primary" data-act="closeDlg">关闭</button></div>';
+  }
+  dlg.classList.remove('is-closing','is-pick');dlg.innerHTML=h;if(!dlg.open)dlg.showModal();
+}
+function closeDlg(){
+  if(!dlg.open||dlg.classList.contains('is-closing'))return;
+  const shut=()=>{if(!dlg.classList.contains('is-closing'))return;dlg.classList.remove('is-closing','is-pick');if(dlg.open)dlg.close()};
+  if(stillMotion()){shut();return}
+  dlg.classList.add('is-closing');dlg.addEventListener('animationend',shut,{once:true});setTimeout(shut,240);
+}
+/* ===== 添加项目文件夹：选本机已有的，或选好位置新建 ===== */
+/* 系统文件夹选择窗口里的示例目录。只是演示数据，不访问真实文件。 */
+const PK_HOME={n:'senrylee',kids:[
+  {n:'桌面',side:1,kids:[{n:'星桥资本 补充材料',cnt:6,files:['股权激励计划（第 2 稿）.pdf','董事会决议.docx','员工沟通问答.docx']}]},
+  {n:'文稿',side:1,kids:[
+    {n:'法律业务',kids:[
+      {n:'2026',ws:0,kids:()=>DB.folders.map(f=>({n:f.n,group:1,kids:()=>DB.projects.filter(p=>p.folder===f.n&&!p.ext).map(p=>({n:p.name,reg:1}))}))},
+      {n:'常年顾问',ws:1,kids:[{n:'华信集团',cnt:14,files:['常年法律顾问合同.pdf']},{n:'瑞和医院',cnt:6,files:['服务协议.pdf']}]},
+      {n:'旧案归档',kids:[
+        {n:'2024',kids:[{n:'恒基物业 · 租赁纠纷',cnt:18,hasIndex:1,files:['index.md','租赁合同.pdf','催款函（第 3 次）.pdf','一审民事判决书.pdf'],rec:{sub:'房屋租赁合同纠纷',proc:'一审',stage:'已结案',client:'恒基物业',caseNo:'(2024)沪0107民初2210号',court:'上海市普陀区人民法院',fee:[30000,30000]}}]},
+        {n:'2025',kids:[{n:'中远物流 · 保险合同纠纷',cnt:23,files:['货物运输保险单.pdf','出险通知书.pdf','理赔往来邮件.pdf']},{n:'天弘影视 · 肖像权维权',cnt:0,files:[]}]}
+      ]}
+    ]},
+    {n:'个人',ws:2,kids:[]}
+  ]},
+  {n:'下载',side:1,kids:[{n:'明州银行 借款合同材料',cnt:9,files:['借款合同.pdf','放款凭证.pdf']}]}
+]};
+const PK_SIDES=[{n:'最近使用',recent:1},{n:'桌面'},{n:'文稿'},{n:'下载'}];
+const PK_RECENT=['中远物流 · 保险合同纠纷','星桥资本 补充材料','恒基物业 · 租赁纠纷','明州银行 借款合同材料'];
+const PK_SEG={'桌面':'Desktop','文稿':'Documents','下载':'Downloads'};
+const kidsOf=n=>typeof n.kids==='function'?n.kids():(n.kids||[]);
+const wsIdx=()=>Math.max(0,RECENT_WS.findIndex(w=>S.ws&&w.name===w.name));
+const guessType=n=>/v\.|纠纷|诉讼|执行|上诉|侵权|维权|处罚|仲裁/.test(n)?'诉讼':'非诉';
+const pkName=n=>n.ws!=null?RECENT_WS[n.ws].name:n.n;
+const pkChain=at=>{const c=[PK_HOME];at.forEach(i=>c.push(kidsOf(c[c.length-1])[i]));return c};
+function pkFind(test,node=PK_HOME,at=[]){
+  if(test(node))return at;
+  const ks=kidsOf(node);for(let i=0;i<ks.length;i++){const r=pkFind(test,ks[i],[...at,i]);if(r)return r}
+  return null}
+const pkStart=()=>pkFind(n=>n.n==='法律业务')||[];
+const pkPath=c=>'~/'+c.slice(1).map(n=>PK_SEG[n.n]||n.n).join('/');
+const pkLabel=c=>c.slice(1).map(n=>n.ws!=null?RECENT_WS[n.ws].name:n.n).join(' › ');
+const pkDefault=()=>{const ws=pkChain(pkFind(n=>n.ws===wsIdx())||[]),g=kidsOf(ws[ws.length-1]).find(k=>k.n===S.np.type);return g?[...ws,g]:ws};
+/* chain 指向被选的文件夹（create 为假），或新建位置的父文件夹（create 为真） */
+function pkPlace(chain,create){
+  const cur=wsIdx(),self=chain[chain.length-1],parent=create?self:chain[chain.length-2],base=create?chain:chain.slice(0,-1);
+  const inside=base.some(n=>n.ws===cur),group=parent&&parent.group?parent.n:null;
+  return {inside,group,out:inside?null:pkPath(chain)};
+}
+const pkHasWs=(n,d=0)=>n.ws!=null||(d<3&&kidsOf(n).some(k=>pkHasWs(k,d+1)));
+function pkBlock(chain,mode){
+  const node=chain[chain.length-1],cur=wsIdx(),q=n=>'「'+esc(n)+'」';
+  const ancWs=chain.slice(0,-1).find(n=>n.ws!=null);
+  if(chain.length===1||node.side)return '这是系统文件夹，里面不只有案件。请进入具体的项目文件夹。';
+  if(node.reg)return q(node.n)+'已经在项目列表里。';
+  if(node.ws!=null&&node.ws!==cur)return q(pkName(node))+'是另一个工作区。在左上角切换过去就能用，不用加成项目。';
+  if(ancWs&&ancWs.ws!==cur)return '这个文件夹在另一个工作区'+q(pkName(ancWs))+'里。要在这里用，请先切换工作区。';
+  if(node.ws===cur)return mode===2?'':q(pkName(node))+'是当前工作区。请进入里面的项目文件夹再选择。';
+  if(pkHasWs(node))return '这个文件夹里包含工作区，不能整个添加。请进入具体的项目文件夹。';
+  if(node.group&&mode===1)return q(node.n)+'是分类文件夹，里面已经有 '+kidsOf(node).length+' 个项目。请选择具体的项目文件夹。';
+  return '';
+}
+function pkOkNote(chain,mode){
+  const pl=pkPlace(chain,mode===2);
+  if(mode===2)return pl.group?'新建的文件夹会出现在左侧「'+pl.group+'」。':pl.inside?'直接建在工作区根目录的文件夹不会自动归类，建议放进「诉讼」「非诉」这样的分类文件夹。':'新建的文件夹在工作区之外：应用会记住它的位置。';
+  return pl.inside?'在工作区内。':'在工作区之外，可以添加。文件留在原地。';
+}
+function pkRow(k,at,sub){
+  if(k.reg)return '<div class="pk-row is-reg">'+ic('folder',15)+'<span class="n">'+esc(pkName(k))+'</span><span class="k">已在项目列表中</span></div>';
+  const meta=k.ws!=null?'工作区':k.group?'分类文件夹':k.cnt?k.cnt+' 项':k.files&&k.files.length?k.files.length+' 项':'';
+  return '<button type="button" class="pk-row" data-act="pkEnter" data-at="'+at.join('.')+'">'+ic('folder',15)+'<span class="n">'+esc(pkName(k))+'</span>'+(sub?'<small>'+esc(sub)+'</small>':'')+'<span class="k">'+meta+'</span></button>';
+}
+const npX=()=>'<button type="button" class="iconbtn" data-act="closeDlg" aria-label="关闭">'+ic('x',17)+'</button>';
+function npOpen(){S.np={mode:1,name:'',type:'非诉',pick:null,loc:null,pk:null}}
+function paintNp(){
+  const n=S.np;
+  dlg.classList.remove('is-closing');dlg.classList.toggle('is-pick',!!n.pk);
+  const was=dlg.contains(document.activeElement)?document.activeElement:null,key=was&&was.dataset.act!=='npMode'&&(was.getAttribute('name')||was.dataset.act);
+  dlg.innerHTML=n.pk?npPicker():npForm();
+  if(!dlg.open)dlg.showModal();
+  if(n.pk){const r=S.np.kb?dlg.querySelector('button.pk-row'):null;if(r)r.focus();else dlg.focus();return}
+  const back=key&&(dlg.querySelector('[name="'+key+'"]')||dlg.querySelector('[data-act="'+key+'"]'));
+  if(back&&!back.disabled)back.focus();
+  else{const f=dlg.querySelector('input[name=name], .dlg-foot .btn-primary');if(f)f.focus()}
+}
+function npPicker(){
+  const n=S.np,pk=n.pk,rec=!!pk.recent,at=rec?null:pk.at,chain=rec?null:pkChain(at),node=chain?chain[chain.length-1]:null;
+  const side=PK_SIDES.findIndex((sd,i)=>rec?!!sd.recent:(!sd.recent&&chain&&chain.some(c=>c.n===sd.n)));
+  let rows,why,blocked;
+  if(rec){
+    rows=PK_RECENT.map(nm=>{const a=pkFind(x=>x.n===nm),ch=pkChain(a);return pkRow(ch[ch.length-1],a,pkLabel(ch.slice(0,-1)))}).join('');
+    why='从上面选一个文件夹，或者点左侧的位置。';blocked=true;
+  }else{
+    const ks=kidsOf(node),fl=node.files||[];
+    rows=ks.length?ks.map((k,i)=>pkRow(k,[...at,i])).join(''):fl.length?fl.map(fn=>'<div class="pk-row is-file">'+ic('file',15)+'<span class="n">'+esc(fn)+'</span><span class="k">文档</span></div>').join('')+(node.cnt>fl.length?'<div class="pk-row is-file"><span class="n">另外 '+(node.cnt-fl.length)+' 项</span></div>':''):'<p class="pk-empty">空文件夹</p>';
+    why=pkBlock(chain,n.mode);blocked=!!why;if(!why)why=pkOkNote(chain,n.mode);
+  }
+  const crumbs=rec?'<span class="pk-here">最近使用</span>':chain.map((c,i)=>{const nm=esc(i?pkName(c):c.n);return i===chain.length-1?'<b>'+nm+'</b>':'<button type="button" data-act="pkGo" data-d="'+i+'">'+nm+'</button>'}).join('<i>'+ic('chevronRight',12)+'</i>');
+  return '<div class="dlg-head"><h2>'+ic('house',14)+(n.mode===1?'选择项目文件夹':'选择新建位置')+'</h2><span class="head-end"><span class="tag tag-soft">系统窗口 · 原型模拟</span>'+npX()+'</span></div>'+
+    '<div class="dlg-body"><nav class="pk-side" aria-label="位置"><p>个人收藏</p>'+PK_SIDES.map((sd,i)=>'<button type="button" data-act="pkSide" data-i="'+i+'"'+(i===side?' aria-current="true"':'')+'>'+ic(sd.recent?'calendar':'folder',14)+sd.n+'</button>').join('')+'</nav>'+
+    '<div class="pk-main"><div class="pk-crumbs">'+crumbs+'</div><div class="pk-list">'+rows+'</div></div></div>'+
+    '<div class="dlg-foot pk-foot"><div class="pk-note">'+ic(rec?'calendar':blocked?'alert':'circleCheck',14)+'<span>'+esc(why)+'</span></div><button type="button" class="btn" data-act="pkCancel">取消</button><button type="button" class="btn btn-primary" data-act="pkChoose"'+(blocked?' disabled':'')+'>'+(rec?'选择':n.mode===1?'选择「'+esc(pkName(node))+'」':'在这里创建')+'</button></div>';
+}
+function npModeCard(mode,title,text){
+  return '<button type="button" class="np-mode" role="radio" aria-checked="'+(S.np.mode===mode)+'" data-act="npMode" data-mode="'+mode+'"><span class="np-radio" aria-hidden="true"></span><strong>'+title+'</strong><small>'+text+'</small></button>';
+}
+const npGroup=g=>g==='诉讼'||g==='非诉'?g:null;
+const npTypeSel=lock=>{const v=lock||S.np.type;return '<select class="sel" name="type" data-model="npType"'+(lock?' disabled':'')+'><option'+(v==='诉讼'?' selected':'')+'>诉讼</option><option'+(v==='非诉'?' selected':'')+'>非诉</option></select>'};
+const npTypeHint=lock=>lock?'由所在的分类文件夹决定。':'决定放进左侧哪个分类，以及档案里有哪些字段。';
+function npStatus(f){
+  const n=S.np,pl=pkPlace(f.chain),nd=f.chain[f.chain.length-1],cnt=nd.cnt||0;
+  const l1=nd.hasIndex?'<b>已有 index.md。</b>会直接读取这份档案，不新建、不改动文件。':cnt?'<b>已有 '+cnt+' 项，没有 index.md。</b>会创建 index.md（案件档案），现有文件不动。':'<b>空文件夹。</b>会创建 index.md（案件档案）。';
+  const l2=!pl.inside?'<b>文件夹在工作区之外：</b>文件留在原地，换电脑或移动后需要重新定位。':pl.group?'':'<b>不在分类文件夹里：</b>添加后归到「'+esc(n.type)+'」，文件位置不变。';
+  return '<div class="np-status'+(pl.inside?'':' is-out')+'">'+ic(pl.inside?'circleCheck':'external',15)+'<span><p>'+l1+'</p>'+(l2?'<p>'+l2+'</p>':'')+'<p class="np-where">添加后出现在左侧「'+esc(pl.group||n.type)+'」。</p></span></div>';
+}
+function npPlan(){
+  const n=S.np,chain=n.loc?n.loc.chain:pkDefault(),pl=pkPlace(chain,true),dir=pl.out||S.ws.path+(pl.group?'/'+pl.group:'');
+  return '<p class="np-plan" id="np-plan">将创建 <code>'+esc(dir+'/'+(n.name.trim()||'文件夹名称'))+'</code> 和其中的 <code>index.md</code>。</p>';
+}
+function npForm(){
+  const n=S.np,modes='<div class="np-modes" role="radiogroup" aria-label="添加方式">'+npModeCard(1,'选择已有的文件夹','本机上现成的案件文件夹。应用在里面补一份 index.md，其他文件不动。')+npModeCard(2,'新建文件夹','选好位置、起好名字，应用建好文件夹和 index.md。')+'</div>';
+  let body,label,ok=true;
+  if(n.mode===1){
+    const f=n.pick;
+    body='<div class="field np-first">文件夹<div class="np-path"><div class="np-pathbox'+(f?'':' is-empty')+'">'+ic('folder',15)+'<span>'+(f?esc(pkPath(f.chain)):'本机上任何位置的文件夹')+'</span></div>'+(f?'<button type="button" class="btn" data-act="npPick">更换…</button>':'')+'</div>'+(f?npStatus(f):'<p class="np-hint">工作区里的、放在别处的旧案文件夹，都可以直接选。</p>')+'</div>';
+    if(f){
+      const nd=f.chain[f.chain.length-1],lock=npGroup(pkPlace(f.chain).group);
+      body+='<label class="field">项目名称<input class="inp" name="name" data-model="npName" required aria-describedby="np-err" value="'+esc(n.name)+'"></label><p id="np-err" class="field-error" role="alert" hidden></p>'+
+        '<label class="field">类型'+npTypeSel(lock)+'<small>'+npTypeHint(lock)+'</small></label>';
+      label=nd.hasIndex?'添加到项目列表':'添加文件夹并建档';
+    }else{ok=false;label='选择文件夹…'}
+  }else{
+    const chain=n.loc?n.loc.chain:pkDefault(),pl=pkPlace(chain,true),lock=n.loc?npGroup(pl.group):null;
+    body='<label class="field np-first">名称<input class="inp" name="name" data-model="npName" required aria-describedby="np-err" placeholder="例如：星桥资本 v. 明州投资 股权转让纠纷" value="'+esc(n.name)+'"></label><p id="np-err" class="field-error" role="alert" hidden></p>'+
+      '<div class="field">位置<div class="np-path"><div class="np-pathbox">'+ic('folder',15)+'<span>'+esc(n.loc?pkLabel(n.loc.chain):S.ws.name+' › '+n.type)+'</span></div><button type="button" class="btn" data-act="npLoc">更改位置…</button></div>'+
+      (pl.inside?'':'<div class="np-status is-out">'+ic('external',15)+'<span><p><b>新建的文件夹在工作区之外：</b>文件会留在这个位置，换电脑或移动后需要重新定位。</p></span></div>')+'</div>'+
+      '<label class="field">类型'+npTypeSel(lock)+'<small>'+npTypeHint(lock)+'</small></label>'+npPlan();
+    label='创建文件夹和档案';
+  }
+  return '<form data-form="newproject" novalidate><div class="dlg-head"><h2>添加项目文件夹</h2>'+npX()+'</div><div class="dlg-body">'+modes+body+'</div>'+
+    '<div class="dlg-foot"><button type="button" class="btn" data-act="closeDlg">取消</button>'+(ok?'<button type="submit" class="btn btn-primary">'+label+'</button>':'<button type="button" class="btn btn-primary" data-act="npPick">'+label+'</button>')+'</div></form>';
+}
+function pkChoose(){
+  const n=S.np,chain=pkChain(n.pk.at),self=chain[chain.length-1];
+  if(n.mode===1){n.pick={chain};n.name=self.n;n.type=npGroup(pkPlace(chain).group)||guessType(self.n)}
+  else{n.loc={chain};const g=npGroup(pkPlace(chain,true).group);if(g)n.type=g}
+  n.pk=null;paintNp();
+  const i=dlg.querySelector('input[name=name]');if(i){i.focus();i.select()}
+}
+function npSubmit(f){
+  const n=S.np,err=document.getElementById('np-err'),bad=t=>{err.textContent=t;err.hidden=false;f.name.focus()};
+  err.hidden=true;
+  if(n.mode===1&&!n.pick){n.pk={at:pkStart()};paintNp();return}
+  const name=n.name.trim();
+  if(!name)return bad(n.mode===2?'请填写文件夹名称。':'请填写项目名称。');
+  const create=n.mode===2,chain=create?(n.loc?n.loc.chain:pkDefault()):n.pick.chain,pl=pkPlace(chain,create),nd=create?null:chain[chain.length-1],hasIndex=!!(nd&&nd.hasIndex);
+  if(create){
+    if(/[\\/:*?"<>|]/.test(name))return bad('名称里不能包含 / : * ? " < > | 这些符号。');
+    if(kidsOf(chain[chain.length-1]).some(k=>k.n===name))return bad('这个位置已经有同名文件夹。');
+    if(DB.projects.some(p=>p.folder===(pl.group||n.type)&&p.name===name&&!p.ext))return bad('左侧已经有同名的项目文件夹。');
+  }
+  const type=npGroup(pl.group)||n.type,folder=pl.group||type,id='p'+Date.now();
+  DB.projects.push(P(Object.assign({id,folder,name,type,ext:create&&pl.out?pl.out+'/'+name:pl.out,rel:pl.inside&&!create?pkPath(chain).slice(S.ws.path.length+1):null,fresh:create||!hasIndex,files:((nd&&nd.files)||[]).filter(x=>x!=='index.md').map(x=>N(x))},(nd&&nd.rec)||{})));
+  if(create){if(!pl.inside){const par=chain[chain.length-1];(par.kids||(par.kids=[])).push({n:name,reg:1,kids:[]})}}
+  else nd.reg=1;
+  const fo=DB.folders.find(x=>x.n===folder);if(fo)fo.open=true;
+  const where=pl.out||S.ws.path+(pl.group?'/'+pl.group:'');
+  S.np=null;closeDlg();go('project',id);
+  toast(create?'已创建 '+where+'/'+name+' 和 index.md':hasIndex?'已添加「'+name+'」，读取现有的 index.md':'已添加「'+name+'」，并创建 index.md');
+}
+function createSkill(f){
+  const name=f.name.value.trim(),err=document.getElementById('ns-err');err.hidden=true;
+  if(!name){err.hidden=false;f.name.focus();return}
+  const steps=f.steps.value.split('\n').map(s=>s.trim()).filter(Boolean);
+  S.skills.push({id:'k'+Date.now(),on:true,name,when:f.when.value.trim()||'（还没有写适用场景）',needs:'—',out:'（还没有写产出）',writes:'不写入文件',steps:steps.length?steps:['（还没有写步骤）']});
+  closeDlg();toast('已创建 .legalbiz/skills/'+name+'/SKILL.md');render();
+}
+
+/* ===== 评审导览（不属于产品界面） ===== */
+const TOUR=[
+  {t:'打开工作区文件夹',d:'启动页只有一个入口：选一个最近的工作区，或者选择文件夹。',run(){S.ws=null;S.loading=false;render()}},
+  {t:'首页只有一个对话框',d:'问候、对话框、已加载的技能；下面是近期日程和最近打开的项目。',run(){ensureWs();S.home.chat=false;S.home.thread=[];S.home.draft='';S.fresh=false;go('home')}},
+  {t:'说需求，助手调用技能',d:'已替你发了一句「根据今天的沟通更新台账」。看助手说明用了哪个技能、读了什么。',run(){TOUR[1].run();setTimeout(()=>{S.home.draft='根据今天的沟通更新台账';sendHome()},500)}},
+  {t:'确认之后才写入，写完可撤销',d:'助手停在「等你确认」。点「写入所选」看它写回哪些 index.md，再点「撤销这次写入」。',run(){if(S.page==='home'&&S.home.chat){go('home')}else TOUR[2].run()}},
+  {t:'左侧按文件夹看项目',d:'项目按文件夹分组，紧急的排前面。中间是卷宗和档案，右侧是只针对这个项目的助手。',run(){ensureWs();go('project','lanshan')}},
+  {t:'添加项目文件夹：选已有的，或新建',d:'可以选本机上现成的文件夹，也可以选好位置新建一个。原型里的系统选择窗口是模拟的，试试进「旧案归档 › 2025」选一个。看完点右上角关掉，再点「下一步」。',again:['npOpen','打开添加窗口'],run(){ensureWs();go('home');openDlg('newproject')}},
+  {t:'在项目里出文书',d:'助手读档案和卷宗后生成初稿，自动切到「文稿」，并列出需要你核对的地方。',run(){ensureWs();go('project','lanshan');setTimeout(()=>runProject('lanshan','brief'),400)}},
+  {t:'台账就是这些档案',d:'点「阶段」「关键期限」「下一步」直接改，等于改对应文件夹里的 index.md。',run(){ensureWs();go('ledger')}},
+  {t:'新文件夹自动建档',d:'首页提示条：在 Finder 里新建的文件夹已被识别，并创建了 index.md。可以查看，也可以撤销。',again:['simFolder','重放：在 Finder 新建文件夹'],run(){ensureWs();simulateFolder(false)}},
+  {t:'技能可以随时加载',d:'技能是一份 SKILL.md。点「加载技能文件夹」，把「起草律师函」加进来。',run(){ensureWs();go('skills')}}
+];
+function ensureWs(){if(!S.ws){S.ws={name:RECENT_WS[0].name,path:RECENT_WS[0].path};S.loading=false}}
+function simulateFolder(loud){
+  if(!proj('taihe'))DB.projects.splice(3,0,P({id:'taihe',folder:'诉讼',name:'泰和环保 · 环境处罚听证',fresh:true}));
+  const f=DB.folders.find(x=>x.n==='诉讼');if(f)f.open=true;
+  S.fresh=true;S.home.chat=false;S.home.thread=[];go('home');
+  if(loud!==false)toast('发现新文件夹，已创建 index.md');
+}
+function undoFresh(){
+  const p=proj('taihe');if(p)DB.projects.splice(DB.projects.indexOf(p),1);
+  S.fresh=false;toast('已删除 index.md，文件夹和里面的内容保持原样');render();
+}
+function renderTour(){
+  const el=document.getElementById('tour'),i=S.tour,n=TOUR.length,open=S.tourOpen;
+  document.body.classList.add('tour-open');
+  el.className='tour'+(open?'':' min');
+  el.innerHTML=open
+    ?'<span class="tour-no"><i>'+(Math.max(0,i)+1)+'</i>/'+n+'</span><strong>评审导览</strong><span class="tour-text">'+(i>=0?'<b>'+TOUR[i].t+'</b>'+TOUR[i].d:'按顺序走一遍，共 '+n+' 步。每一步会把界面准备到对应状态，原型里全部是示例数据。')+'</span><span class="grow"></span>'+(i>=0&&TOUR[i].again?'<button type="button" class="tour-nav" data-act="'+TOUR[i].again[0]+'">'+TOUR[i].again[1]+'</button>':'')+
+      '<button type="button" class="tour-nav" data-act="tourList" aria-expanded="'+!!S.tourList+'">全部步骤</button>'+
+      '<button type="button" class="tour-nav" data-act="tourGo" data-i="'+Math.max(0,i-1)+'"'+(i<=0?' disabled':'')+'>上一步</button>'+
+      '<button type="button" class="tour-nav next" data-act="tourGo" data-i="'+Math.min(n-1,i+1)+'"'+(i>=n-1?' disabled':'')+'>'+(i<0?'开始':'下一步')+'</button>'+
+      '<button type="button" class="tour-nav" data-act="tourToggle" aria-expanded="true">收起</button>'+
+      (S.tourList?'<div class="tour-panel">'+TOUR.map((s,k)=>'<button type="button" class="tour-step" data-act="tourGo" data-i="'+k+'"'+(k===i?' aria-current="step"':'')+'><i>'+(k+1)+'</i><span>'+s.t+'</span></button>').join('')+'</div>':'')
+    :'<span class="tour-min-note">高保真原型 V1 · 界面里全部是示例数据，不会读写真实文件</span><button type="button" class="tour-btn" data-act="tourToggle" aria-expanded="false">'+ic('list',14)+'评审导览'+(i>=0?'<i>'+(i+1)+'/'+n+'</i>':'')+'</button>';
+  document.body.style.setProperty('--tour-h',el.offsetHeight+'px');
+}
+function tourGo(i){if(dlg.open){S.np=null;dlg.close()}S.tour=i;S.tourOpen=true;S.tourList=false;TOUR[i].run();renderTour()}
+function runSkillFromPage(id){
+  const prompts={ledger:'根据最近的材料更新台账',brief:'起草代理词',organize:'整理这个案件的卷宗',summary:'生成案件摘要',letter:'起草律师函',review:'生成合同审查意见'};
+  const text=prompts[id]||('运行技能：'+skName(id));
+  if(id==='ledger'){S.home.chat=true;S.home.draft=text;go('home');sendHome();return}
+  const pid=S.page==='project'?S.pid:S.recent.find(proj);
+  go('project',pid);S.adraft[pid]=text;sendProject();
+}
+
+/* ===== 事件 ===== */
+const PROMPTS={conflict:'接新案前做利冲初查',ledger:'根据最近的材料更新台账',brief:'起草代理词',organize:'整理这个案件的卷宗',summary:'生成案件摘要',letter:'起草律师函',review:'生成合同审查意见'};
+function focusComposer(){const ta=document.querySelector('form[data-form="send"] textarea');if(ta)ta.focus()}
+function showSlash(ta){
+  const box=document.getElementById('slash');if(!box)return;
+  const q=ta.value.slice(1).toLowerCase(),list=S.skills.filter(s=>s.on&&(!q||s.name.toLowerCase().includes(q)));
+  box.hidden=false;
+  box.innerHTML=list.length?list.map((s,i)=>'<button type="button" data-act="pickSkill" data-skill="'+s.id+'" data-ctx="'+ta.dataset.ctx+'" aria-selected="'+(i===0)+'"><strong>'+esc(s.name)+'</strong><small>'+esc(s.when)+'</small></button>').join(''):'<p class="muted" style="padding:8px 10px;font-size:13px">没有匹配的技能</p>';
+}
+document.addEventListener('click',e=>{
+  const el=e.target.closest('[data-act]');if(!el)return;
+  const a=el.dataset.act,pid=el.dataset.pid;
+  if(S.np)S.np.kb=e.detail===0;   // 键盘触发的点击 detail 为 0，这时才把焦点放到列表第一行
+  switch(a){
+    case 'nav':go(el.dataset.page);break;
+    case 'openProject':go('project',pid);break;
+    case 'toggleFolder':case 'ptreeToggle':treeToggle(el);break
+    case 'openWs':openWs(RECENT_WS[+el.dataset.i]);break;
+    case 'demoWs':case 'switchWs':closeDlg();openWs(RECENT_WS.find(w=>w.name===el.dataset.name)||RECENT_WS[0]);if(a==='demoWs')toast('原型演示：这里直接打开示例工作区');break;
+    case 'dlg':openDlg(el.dataset.name);break;
+    case 'npOpen':ensureWs();openDlg('newproject');break;
+    case 'npMode':S.np.mode=+el.dataset.mode;paintNp();break;
+    case 'npPick':case 'npLoc':S.np.pk={at:pkStart()};paintNp();break;
+    case 'pkEnter':S.np.pk={at:el.dataset.at.split('.').map(Number)};paintNp();break;
+    case 'pkGo':S.np.pk={at:S.np.pk.at.slice(0,+el.dataset.d)};paintNp();break;
+    case 'pkSide':{const sd=PK_SIDES[+el.dataset.i];S.np.pk=sd.recent?{recent:true}:{at:pkFind(x=>x.n===sd.n)};paintNp();break}
+    case 'pkCancel':S.np.pk=null;paintNp();break;
+    case 'pkChoose':pkChoose();break;
+    case 'newSkill':openDlg('newskill');break;
+    case 'closeDlg':closeDlg();break;
+    case 'closeWs':closeDlg();S.ws=null;S.loading=false;S.home={chat:false,thread:[],scope:'all',draft:'',forced:null};render();break;
+    case 'demoPick':closeDlg();toast('原型演示：正式版会弹出系统的文件夹选择窗口');break;
+    case 'demoEdit':toast('原型演示：正式版会用默认编辑器打开这份文件');break;
+    case 'finder':toast('原型演示：正式版会在 Finder 中高亮这个文件夹');break;
+    case 'openFile':toast('原型演示：正式版会预览「'+el.dataset.name+'」');break;
+    case 'attach':toast('原型演示：正式版可以把文件拖进对话框');break;
+    case 'exportDoc':toast('原型演示：正式版会导出 Word 文稿到 04工作产出');break;
+    case 'exportCsv':toast('原型演示：正式版会把当前筛选结果导出为 CSV');break;
+    case 'runSkill':{
+      const id=el.dataset.skill,ctx=el.dataset.ctx,text=PROMPTS[id]||'';
+      if(ctx==='home'){S.home.draft=text;sendHome()}else{S.adraft[ctx]=text;S.pid=ctx;sendProject()}
+      break}
+    case 'pickProject':runFromChip(pid,el.dataset.skill);break;
+    case 'dlgSkill':openDlg('addskill');break;
+    case 'saveConflict':saveConflict(+el.dataset.mi);break;
+    case 'pickSkill':{
+      const s=skillById(el.dataset.skill),ctx=el.dataset.ctx;
+      if(ctx==='home'){S.home.forced=s;S.home.draft=''}else{S.forcedP=s;S.adraft[ctx]=''}
+      render();focusComposer();break}
+    case 'toggleSteps':{const c=S.page==='home'?'home':S.pid,m2=(c==='home'?S.home.thread:threads(c))[+el.dataset.mi];m2.openSteps=!m2.openSteps;paintThread(c);break}
+    case 'toggleChange':{const i=el.dataset.i,on=el.getAttribute('aria-checked')!=='true';el.setAttribute('aria-checked',on);S.sel[i]=on;
+      const n=selCount();document.querySelectorAll('.ai-actions [data-tpl]').forEach(b=>{b.textContent=b.dataset.tpl.replace('{n}',n);b.disabled=n===0});break}
+    case 'writeChanges':writeChanges(+el.dataset.mi);break;
+    case 'undoWrite':undoWrite(+el.dataset.mi);break;
+    case 'ignoreChanges':ignoreChanges(+el.dataset.mi);break;
+    case 'doOrganize':doOrganize(+el.dataset.mi);break;
+    case 'syncDoc':syncDoc(+el.dataset.mi);break;
+    case 'ptabGo':S.ptab=el.dataset.tab;render();break;
+    case 'paneTree':S.noTree=!S.noTree;S.paneTouched=true;render();break;
+    case 'paneAssist':S.noAssist=!S.noAssist;S.paneTouched=true;render();break;
+    case 'editField':case 'cellEdit':editField(el,pid||S.pid,el.dataset.key,el.dataset.kind);break;
+    case 'noteToggle':S.noteOpen=!S.noteOpen;S.noteText='';render();if(S.noteOpen){const t=document.querySelector('textarea[data-model="noteText"]');if(t)t.focus()}break;
+    case 'rawToggle':S.rawOpen=!S.rawOpen;render();break;
+    case 'agendaPrev':S.agendaM--;S.agendaDay=null;render();break;
+    case 'agendaNext':S.agendaM++;S.agendaDay=null;render();break;
+    case 'agendaDay':S.agendaDay=S.agendaDay===el.dataset.date?null:el.dataset.date;render();break;
+    case 'agendaClear':S.agendaM=0;S.agendaDay=null;render();break;
+    case 'ledgerTab':S.ledger.tab=el.dataset.x;render();break;
+    case 'ledgerFilter':S.ledger.filter=el.dataset.x;render();break;
+    case 'ledgerReset':S.ledger.filter='all';S.ledger.q='';render();break;
+    case 'aiLedger':S.home.draft='根据最近的材料更新台账';go('home');focusComposer();break;
+    case 'skillToggle':{const s=skillById(el.dataset.id);s.on=!s.on;el.setAttribute('aria-checked',s.on);el.closest('.skill').classList.toggle('off',!s.on);
+      const c=document.querySelector('.side-foot [data-act="nav"][data-page="skills"] .count');if(c)c.textContent=S.skills.filter(x=>x.on).length;break}
+    case 'skillSrc':openDlg('skillsrc',el.dataset.id);break;
+    case 'skillRun':runSkillFromPage(el.dataset.id);break;
+    case 'loadSkill':{const s=S.pool.find(x=>x.id===el.dataset.id);if(s){S.skills.push({...s,on:true});S.pool=S.pool.filter(x=>x.id!==s.id);toast('已加载「'+s.name+'」');render()}openDlg('addskill');break}
+    case 'setToggle':{const k=el.dataset.key;S.settings[k]=!S.settings[k];el.setAttribute('aria-checked',S.settings[k]);break}
+    case 'freshView':go('project','taihe');break;
+    case 'freshUndo':undoFresh();break;
+    case 'simFolder':simulateFolder(true);break;
+    case 'tourToggle':S.tourOpen=!S.tourOpen;S.tourList=false;renderTour();break;
+    case 'tourList':S.tourList=!S.tourList;renderTour();break;
+    case 'tourGo':tourGo(+el.dataset.i);break;
+  }
+});
+document.addEventListener('submit',e=>{
+  const f=e.target;
+  if(f.dataset.form==='send'){e.preventDefault();f.dataset.ctx==='home'?sendHome():sendProject()}
+  else if(f.dataset.form==='note'){e.preventDefault();saveNote()}
+  else if(f.dataset.form==='newproject'){e.preventDefault();npSubmit(f)}
+  else if(f.dataset.form==='newskill'){e.preventDefault();createSkill(f)}
+});
+document.addEventListener('input',e=>{
+  const el=e.target;
+  if(el.dataset.model==='draft'){
+    const ctx=el.dataset.ctx;if(ctx==='home')S.home.draft=el.value;else S.adraft[ctx]=el.value;
+    el.closest('form').querySelector('.send').disabled=!el.value.trim();
+    if(el.value.startsWith('/'))showSlash(el);else{const b=document.getElementById('slash');if(b)b.hidden=true}
+  }
+  else if(el.dataset.model==='scope')S.home.scope=el.value;
+  else if(el.dataset.model==='q'){S.ledger.q=el.value;const w=document.getElementById('ltable');if(w)w.innerHTML=ledgerTable()}
+  else if(el.dataset.model==='noteText'){S.noteText=el.value;el.closest('form').querySelector('button[type=submit]').disabled=!el.value.trim()}
+  else if(el.dataset.model==='setck')S.settings[el.dataset.key]=el.checked;
+  else if(el.dataset.model==='npName'){S.np.name=el.value;const pl=document.getElementById('np-plan');if(pl)pl.outerHTML=npPlan()}
+});
+dlg.addEventListener('change',e=>{if(e.target.dataset.model==='npType'){S.np.type=e.target.value;paintNp()}});
+dlg.addEventListener('close',()=>dlg.classList.remove('is-pick'));
+document.addEventListener('keydown',e=>{
+  const el=e.target;
+  if(!el||!el.dataset)return;
+  if(el.dataset.model==='draft'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing){
+    const box=document.getElementById('slash');
+    if(box&&!box.hidden){e.preventDefault();const first=box.querySelector('button');if(first){first.click();return}}
+    e.preventDefault();el.closest('form').requestSubmit();
+  }
+  else if(el.dataset.model==='noteText'&&(e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();el.closest('form').requestSubmit()}
+  else if(el.dataset.model==='noteText'&&e.key==='Escape'){e.preventDefault();S.noteOpen=false;S.noteText='';render()}
+});
+dlg.addEventListener('click',e=>{if(e.target===dlg)closeDlg()});
+dlg.addEventListener('cancel',e=>{e.preventDefault();closeDlg()});
+
+/* ===== 启动 ===== */
+Object.assign(S.settings,{cat:true,confirm:true,autoSkill:true});
+render();
+</script>
+</body>
+</html>

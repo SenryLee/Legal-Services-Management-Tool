@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { ask } from '@tauri-apps/plugin-dialog'
 import type {
   AISettings,
   ChatResult,
@@ -33,14 +34,14 @@ const normalizeAiSettings = (raw: Partial<AISettings> | null | undefined): AISet
     : base.provider
   return {
     provider,
-    apiKey: typeof raw.apiKey === 'string' ? raw.apiKey : base.apiKey,
+    apiKey: '',
     baseUrl: typeof raw.baseUrl === 'string' ? raw.baseUrl : base.baseUrl,
     model: typeof raw.model === 'string' ? raw.model : base.model,
     temperature: sanitizeNumber(raw.temperature, base.temperature ?? 0.2, 0, 2),
     maxTokens: sanitizeNumber(raw.maxTokens, base.maxTokens ?? 2048, 64, 32000),
     systemPrompt: typeof raw.systemPrompt === 'string' ? raw.systemPrompt : base.systemPrompt,
     timeoutSeconds: sanitizeNumber(raw.timeoutSeconds, base.timeoutSeconds ?? 60, 5, 600),
-    enabled: typeof raw.apiKey === 'string' && raw.apiKey.trim().length > 0,
+    enabled: raw.enabled === true,
   }
 }
 
@@ -49,28 +50,36 @@ export const isAiReady = (settings: AISettings): boolean =>
   (typeof settings.apiKey === 'string' && settings.apiKey.trim().length > 0) || settings.enabled === true
 
 export const loadAiSettings = async (): Promise<AISettings> => {
-  if (isTauri()) {
-    try {
-      const raw = await invoke<Partial<AISettings>>('load_ai_settings')
-      return normalizeAiSettings(raw)
-    } catch {
-      // fallthrough
-    }
-  }
-  const local = localStorage.getItem(aiSettingsLocalKey)
-  if (!local) return defaultAiSettings()
+  if (!isTauri()) return defaultAiSettings()
   try {
-    return normalizeAiSettings(JSON.parse(local))
-  } catch {
-    return defaultAiSettings()
+    const previous = localStorage.getItem(aiSettingsLocalKey)
+    const legacy = previous ? JSON.parse(previous) : null
+    const raw = await invoke<AISettings>('load_ai_settings', { legacy })
+    if (previous !== null) localStorage.removeItem(aiSettingsLocalKey)
+    return normalizeAiSettings(raw)
+  } catch (error) {
+    throw new Error(`AI 配置读取或迁移失败，已保留原配置。请检查系统凭据库。${String(error)}`, { cause: error })
   }
 }
 
-export const saveAiSettings = async (settings: AISettings): Promise<void> => {
-  localStorage.setItem(aiSettingsLocalKey, JSON.stringify(settings))
-  if (isTauri()) {
-    await invoke('save_ai_settings', { settings })
-  }
+export const saveAiSettings = async (settings: AISettings, clearKey = false): Promise<AISettings> => {
+  if (!isTauri()) throw new Error('请在桌面应用中设置 AI 服务。')
+  if (settings.provider === 'custom' && !settings.baseUrl.trim()) throw new Error('请填写自定义服务地址。')
+  const saved = await invoke<AISettings>('save_ai_settings', { settings, clearKey })
+  return normalizeAiSettings(saved)
+}
+
+export const confirmAiRequest = async (settings: AISettings, details: string): Promise<void> => {
+  if (!isTauri()) throw new Error('AI 调用仅在桌面应用中可用。')
+  const service = settings.baseUrl.trim() || PROVIDER_PRESETS[settings.provider].baseUrl
+  const model = settings.model.trim() || PROVIDER_PRESETS[settings.provider].model
+  const allowed = await ask(`${details}\n\n接收服务：${service}\n模型：${model}\n\n同意发送这些内容吗？`, {
+    title: '确认发送给 AI 服务',
+    kind: 'warning',
+    okLabel: '发送',
+    cancelLabel: '取消',
+  })
+  if (!allowed) throw new Error('已取消发送，材料未提交给 AI 服务。')
 }
 
 export const getAiDefaultSystemPrompt = async (): Promise<string> => {
@@ -105,11 +114,13 @@ export const aiTestConnection = async (settings: AISettings): Promise<ChatResult
 export const aiChat = async (
   settings: AISettings,
   messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>,
+  confirmed = false,
 ): Promise<ChatResult> => {
-  if (!isTauri()) {
-    throw new Error('AI 调用仅在桌面 App 中可用。')
+  if (!confirmed) {
+    const count = messages.reduce((total, message) => total + message.content.length, 0)
+    await confirmAiRequest(settings, `将发送本次指令和材料，可能包括文书正文、字段及对话历史，共 ${count} 个字符。`)
   }
-  return invoke<ChatResult>('ai_chat', { settings, messages })
+  return invoke<ChatResult>('ai_chat', { settings: { ...settings, apiKey: '' }, messages })
 }
 
 const tryExtractJsonObject = (text: string): Record<string, unknown> | null => {

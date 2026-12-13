@@ -1,205 +1,107 @@
-import { useState, useEffect, useCallback } from 'react';
-import { NotesSidebar } from './NotesSidebar';
-import { NotesList } from './NotesList';
-import { NotesEditor } from './NotesEditor';
-import type { EditingNote } from './NotesEditor';
-import type { NoteSummary } from '../../storage/notes';
-import { listNotes, saveNote, updateNote, deleteNote, searchNotes } from '../../storage/notes';
-import type { AISettings, RecordSummary } from '../../domain';
-import './notes.css';
+import { useEffect, useState } from 'react'
+import { NotebookPen, Plus } from 'lucide-react'
+import { NotesSidebar } from './NotesSidebar'
+import { NotesList } from './NotesList'
+import { NotesEditor, type EditingNote } from './NotesEditor'
+import { listNotes, saveNote, updateNote, deleteNote, loadNoteBody, searchNotes, type NoteSummary } from '../../storage/notes'
+import type { RecordSummary } from '../../domain'
+import { confirmAction, friendlyError } from '../../shared/utils'
+import './notes.css'
 
-export interface NotesPageProps {
-  aiSettings: AISettings | null;
-  workspacePath: string;
-  allRecords: RecordSummary[];
-}
+export type FolderKey = string
 
-export type FolderKey = 'all' | 'recent' | string; // string = matter ID
+export function NotesPage({ workspacePath, allRecords, setStatus, onDirtyChange }: {
+  workspacePath: string
+  allRecords: RecordSummary[]
+  setStatus: (message: string) => void
+  onDirtyChange: (dirty: boolean) => void
+}) {
+  const [notes, setNotes] = useState<NoteSummary[]>([])
+  const [weekAgo] = useState(() => Date.now() - 7 * 86400000)
+  const [folder, setFolder] = useState('all')
+  const [query, setQuery] = useState('')
+  const [draft, setDraft] = useState<EditingNote | null>(null)
+  const [dirty, setDirty] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [matches, setMatches] = useState<NoteSummary[]>([])
+  const matters = allRecords.filter(r => r.module === 'litigation' || r.module === 'non_litigation')
 
-export function NotesPage({ aiSettings: _aiSettings, workspacePath, allRecords }: NotesPageProps) {
-  const [notes, setNotes] = useState<NoteSummary[]>([]);
-  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
-  const [activeFolder, setActiveFolder] = useState<FolderKey>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [editingNote, setEditingNote] = useState<EditingNote | null>(null);
-  const [isNewNote, setIsNewNote] = useState(false);
-  const [isDirty, setIsDirty] = useState(false);
-  const [isSaving, setIsSaving] = useState(false);
-
-  // Extract matter IDs from allRecords for the dropdown
-  const matterIds = allRecords
-    .filter(r => r.module === 'litigation' || r.module === 'non_litigation')
-    .map(r => r.id)
-    .filter((id, i, arr) => arr.indexOf(id) === i);
-
-  const loadNotes = useCallback(async () => {
-    const result = await listNotes(workspacePath);
-    setNotes(result);
-  }, [workspacePath]);
-
-  useEffect(() => { loadNotes(); }, [loadNotes]);
-
-  // Search
   useEffect(() => {
-    if (!searchQuery.trim()) { loadNotes(); return; }
-    const timer = setTimeout(async () => {
-      const results = await searchNotes(workspacePath, searchQuery);
-      setNotes(results);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [searchQuery, workspacePath, loadNotes]);
+    let current = true
+    listNotes(workspacePath).then(items => { if (current) setNotes(items) }).catch(e => setStatus(friendlyError(e)))
+    return () => { current = false }
+  }, [workspacePath, setStatus])
+  useEffect(() => {
+    if (!query.trim()) return
+    let current = true
+    const timer = setTimeout(() => {
+      searchNotes(workspacePath, query.trim()).then(results => { if (current) setMatches(results) })
+        .catch(e => setStatus(friendlyError(e)))
+    }, 180)
+    return () => { current = false; clearTimeout(timer) }
+  }, [query, workspacePath, setStatus, notes])
 
-  const handleCreateNote = async () => {
-    setEditingNote({
-      id: '',
-      title: '',
-      body: '',
-      bodyPreview: '',
-      tags: [],
-      relatedRecords: [],
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-      path: '',
-    });
-    setIsNewNote(true);
-    setIsDirty(false);
-  };
-
-  const handleSelectNote = async (note: NoteSummary) => {
-    if (isDirty && editingNote) {
-      await handleSave();
-    }
-    setSelectedNoteId(note.id);
-    const editing: EditingNote = {
-      ...note,
-      body: note.bodyPreview, // placeholder until full body loads
-    };
-    setEditingNote(editing);
-    setIsNewNote(false);
-    setIsDirty(false);
-  };
-
-  const handleSave = async () => {
-    if (!editingNote || !editingNote.title.trim()) return;
-    setIsSaving(true);
+  const change = (next: EditingNote | null, modified = false) => {
+    setDraft(next)
+    setDirty(modified)
+    onDirtyChange(modified)
+  }
+  const leave = async () => !busy && (!dirty || await confirmAction('笔记尚未保存，确认放弃修改吗？'))
+  const create = async () => {
+    if (!await leave()) return
+    change({ id:'', path:'', title:'', body:'', tagText:'', bodyPreview:'', createdAt:'', updatedAt:'', tags:[],
+      relatedRecords: ['all','recent'].includes(folder) ? [] : [folder] })
+  }
+  const select = async (item: NoteSummary) => {
+    if (item.path === draft?.path || !await leave()) return
+    setBusy(true)
     try {
-    const relatedRecordId = editingNote.relatedRecords[0];
-    const relatedRecord = relatedRecordId ? allRecords.find(r => r.id === relatedRecordId) : undefined;
-    const relatedModule = relatedRecord ? (relatedRecord.module as string) : undefined;
-    if (isNewNote) {
-      await saveNote(
-        workspacePath,
-        editingNote.title,
-        editingNote.body,
-        editingNote.tags,
-        relatedRecordId || undefined,
-        relatedModule,
-      );
-    } else {
-      await updateNote(
-        workspacePath,
-        editingNote.path,
-        editingNote.title,
-        editingNote.body,
-        editingNote.tags,
-        relatedRecordId || undefined,
-        relatedModule,
-      );
-    }
-    setIsDirty(false);
-    setIsNewNote(false);
-    await loadNotes();
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!editingNote || isNewNote) return;
-    if (!window.confirm('确定要删除这条笔记吗？')) return;
-    await deleteNote(workspacePath, editingNote.path);
-    setEditingNote(null);
-    setSelectedNoteId(null);
-    setIsDirty(false);
-    await loadNotes();
-  };
-
-  const handleEditorChange = (body: string) => {
-    if (!editingNote) return;
-    setEditingNote({ ...editingNote, body });
-    setIsDirty(true);
-  };
-
-  const handleTitleChange = (title: string) => {
-    if (!editingNote) return;
-    setEditingNote({ ...editingNote, title });
-    setIsDirty(true);
-  };
-
-  const handleTagsChange = (tags: string[]) => {
-    if (!editingNote) return;
-    setEditingNote({ ...editingNote, tags });
-    setIsDirty(true);
-  };
-
-  const handleRelatedRecordsChange = (records: string[]) => {
-    if (!editingNote) return;
-    setEditingNote({ ...editingNote, relatedRecords: records });
-    setIsDirty(true);
-  };
-
-  const filteredNotes = notes.filter(n => {
-    if (activeFolder === 'all') return true;
-    if (activeFolder === 'recent') {
-      const week = Date.now() - 7 * 24 * 60 * 60 * 1000;
-      return new Date(n.updatedAt).getTime() > week;
-    }
-    return n.relatedRecords?.includes(activeFolder);
-  });
-
-  return (
-    <div className="notes-page">
-      <NotesSidebar
-        activeFolder={activeFolder}
-        onFolderChange={(f) => { setActiveFolder(f); setSelectedNoteId(null); setEditingNote(null); }}
-        notes={notes}
-      />
-      <NotesList
-        notes={filteredNotes}
-        selectedNoteId={selectedNoteId}
-        onSelectNote={handleSelectNote}
-        onSearchChange={setSearchQuery}
-        searchQuery={searchQuery}
-        onCreateNote={handleCreateNote}
-      />
-      {editingNote ? (
-        <NotesEditor
-          note={editingNote}
-          isNew={isNewNote}
-          isDirty={isDirty}
-          onTitleChange={handleTitleChange}
-          onBodyChange={handleEditorChange}
-          onTagsChange={handleTagsChange}
-          onRelatedRecordsChange={handleRelatedRecordsChange}
-          onSave={handleSave}
-          onDelete={handleDelete}
-          onClose={async () => { if (isDirty) await handleSave(); setEditingNote(null); setSelectedNoteId(null); setIsDirty(false); }}
-          workspacePath={workspacePath}
-          matterIds={matterIds}
-          isSaving={isSaving}
-        />
-      ) : (
-        <div className="notes-editor-panel">
-          <div className="notes-empty">
-            <svg className="notes-empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-            </svg>
-            <h3>选择一条笔记开始编辑</h3>
-            <p>或点击左上角"新建"创建一条新笔记</p>
-          </div>
-        </div>
-      )}
-    </div>
-  );
+      const body = await loadNoteBody(workspacePath, item.path, item.revision)
+      change({ ...item, body, tagText:item.tags.join('，') })
+    } catch (e) { setStatus('笔记打开失败：' + friendlyError(e)) }
+    finally { setBusy(false) }
+  }
+  const save = async () => {
+    if (!draft || busy) return
+    if (!draft.title.trim()) { setStatus('请填写笔记标题。'); return }
+    const related = draft.relatedRecords[0]
+    const module = matters.find(r => r.id === related)?.module
+    const tags = draft.tagText.split(/[,，、]/).map(t => t.trim()).filter(Boolean)
+    setBusy(true)
+    try {
+      const path = draft.path
+        ? await updateNote(workspacePath, draft.path, draft.title.trim(), draft.body, tags, related, module, draft.revision)
+        : await saveNote(workspacePath, draft.title.trim(), draft.body, tags, related, module)
+      const items = await listNotes(workspacePath)
+      setNotes(items)
+      const saved = items.find(n => n.path === path)
+      if (!saved) throw new Error('文件已写入，请重新打开笔记核对。')
+      change({ ...saved, body:draft.body, tagText:tags.join('，') })
+      setStatus('笔记已保存。')
+    } catch (e) { setStatus('保存失败：' + friendlyError(e)) }
+    finally { setBusy(false) }
+  }
+  const remove = async () => {
+    if (!draft || busy || !await confirmAction('确认删除笔记“' + draft.title + '”吗？')) return
+    setBusy(true)
+    try {
+      await deleteNote(workspacePath, draft.path, draft.revision)
+      change(null)
+      setNotes(await listNotes(workspacePath))
+    } catch (e) { setStatus(friendlyError(e)) }
+    finally { setBusy(false) }
+  }
+  const visible = (query.trim() ? matches : notes).filter(n => folder === 'all' || (folder === 'recent'
+    ? new Date(n.updatedAt).getTime() > weekAgo : n.relatedRecords.includes(folder)))
+  return <div className="notes-page">
+    <NotesSidebar activeFolder={folder} onFolderChange={setFolder} notes={notes}/>
+    <NotesList notes={visible} selectedNoteId={draft?.id ?? null} onSelectNote={select} onSearchChange={setQuery}
+      searchQuery={query} onCreateNote={create}/>
+    {draft ? <NotesEditor key={draft.path} note={draft} dirty={dirty} busy={busy} matters={matters}
+      update={patch => change({ ...draft, ...patch }, true)} save={save} remove={remove} close={async () => { if (await leave()) change(null) }}/> :
+      <div className="empty-state"><NotebookPen size={32}/><h2>{notes.length ? '选择笔记开始编辑' : '记录工作笔记'}</h2>
+        <p>支持 Markdown 格式，可关联诉讼或非诉事项。</p>
+        <button className="primary" onClick={create}><Plus size={15}/>写笔记</button>
+      </div>}
+  </div>
 }

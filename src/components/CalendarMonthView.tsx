@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { todayIso } from '../shared/constants'
 import type { RecordSummary } from '../domain'
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
@@ -34,23 +36,26 @@ export default function CalendarMonthView({
   month,
   setMonth,
   className = '',
+  onEdit,
 }: {
   records: RecordSummary[]
   month: string
   setMonth: (month: string) => void
   className?: string
+  onEdit?: (record: RecordSummary) => void
 }) {
   const parsedMonth = useMemo(() => parseMonth(month), [month])
-  const initialSelectedDate = parsedMonth ? formatDay(parsedMonth.year, parsedMonth.monthIndex, 1) : ''
+  const today = todayIso()
+  const initialSelectedDate = today.startsWith(month) ? today : `${month}-01`
   const [selectedDate, setSelectedDate] = useState(initialSelectedDate)
 
   useEffect(() => {
     if (!parsedMonth) return
 
     setSelectedDate((current) =>
-      current.startsWith(month) ? current : formatDay(parsedMonth.year, parsedMonth.monthIndex, 1),
+      current.startsWith(month) ? current : initialSelectedDate,
     )
-  }, [month, parsedMonth])
+  }, [month, parsedMonth, initialSelectedDate])
 
   const recordsByDate = useMemo(() => {
     const next: Record<string, RecordSummary[]> = {}
@@ -60,7 +65,8 @@ export default function CalendarMonthView({
       const date = recordDate(record)
       if (!date.startsWith(month)) continue
 
-      next[date] = [...(next[date] ?? []), record]
+      if (!next[date]) next[date] = []
+      next[date].push(record)
     }
 
     for (const date of Object.keys(next)) {
@@ -106,16 +112,12 @@ export default function CalendarMonthView({
       <div className="calendar-grid-panel" aria-label={`${month} 月视图日历`}>
         <div className="calendar-head">
           <div>
-            <strong>{month} 月视图</strong>
-            <span>按周一至周日排列，红色日期表示有日程。</span>
+            <strong>{parsedMonth.year} 年 {parsedMonth.monthIndex + 1} 月</strong>
           </div>
-          <div className="calendar-nav">
-            <button type="button" onClick={() => changeMonth(-1)}>
-              上月
-            </button>
-            <button type="button" onClick={() => changeMonth(1)}>
-              下月
-            </button>
+          <div className="calendar-nav lg-group">
+            <button type="button" className="ghost" title="上月" onClick={() => changeMonth(-1)}><ChevronLeft size={15} /></button>
+            <button type="button" className="ghost" onClick={() => { setMonth(today.slice(0, 7)); setSelectedDate(today) }}>今天</button>
+            <button type="button" className="ghost" title="下月" onClick={() => changeMonth(1)}><ChevronRight size={15} /></button>
           </div>
         </div>
 
@@ -142,6 +144,7 @@ export default function CalendarMonthView({
                 className={`calendar-day${hasEvents ? ' has-events' : ''}${isSelected ? ' selected' : ''}`}
                 onClick={() => setSelectedDate(item.date)}
                 aria-pressed={isSelected}
+                aria-current={item.date === today ? 'date' : undefined}
               >
                 <span className="day-number">{item.day}</span>
                 {hasEvents ? (
@@ -167,7 +170,7 @@ export default function CalendarMonthView({
           <div className="calendar-agenda-list">
             {selectedRecords.map((record) => (
               <article key={record.id}>
-                <strong>{record.title}</strong>
+                {onEdit ? <button onClick={() => onEdit(record)}>{record.title}</button> : <strong>{record.title}</strong>}
                 {eventMeta(record) ? <span>{eventMeta(record)}</span> : null}
                 {record.fields.related_matter ? <small>{String(record.fields.related_matter)}</small> : null}
               </article>

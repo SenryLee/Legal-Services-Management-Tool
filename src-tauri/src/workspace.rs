@@ -1,23 +1,28 @@
 use chrono::{Datelike, Local};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 use std::fs;
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use walkdir::WalkDir;
 
 use crate::{
-    config, AppResult, RecordReadResult, RecordSummary, WorkspaceConfig, WorkspaceDiagnostic,
-    WorkspaceSnapshot,
+    config, AppResult, RecordSummary, WorkspaceConfig, WorkspaceDiagnostic, WorkspaceSnapshot,
 };
 
 pub fn load_snapshot(root: &Path) -> AppResult<WorkspaceSnapshot> {
-    let config = read_or_create_config(root)?;
-    let read_result = read_records(root)?;
-    Ok(WorkspaceSnapshot {
-        config,
-        records: read_result.records,
-        workspace_path: root.to_string_lossy().to_string(),
-        diagnostics: read_result.diagnostics,
+    crate::record_index::reload(root)
+}
+
+pub fn record_by_id(root: &Path, id: &str) -> AppResult<RecordSummary> {
+    crate::record_index::with_index(root, |index| {
+        let record = index.by_id(id)?;
+        let current = read_record(root, record.path.as_deref().unwrap_or_default())?;
+        if current.id != id {
+            return Err("记录编号已改变，请重读 MD 后重试。".into());
+        }
+        Ok(current)
     })
 }
 
@@ -109,6 +114,14 @@ pub fn workspace_config_path(root: &Path) -> PathBuf {
 }
 
 pub fn read_or_create_config(root: &Path) -> AppResult<WorkspaceConfig> {
+    read_or_create_config_with_diagnostic(root).map(|(config, _)| config)
+}
+
+/// 读取配置；当 config.json 损坏被重建时返回一条诊断信息，
+/// 让用户知道自定义字段可能已丢失、备份在哪里。
+pub fn read_or_create_config_with_diagnostic(
+    root: &Path,
+) -> AppResult<(WorkspaceConfig, Option<WorkspaceDiagnostic>)> {
     let config_path = workspace_config_path(root);
     if !config_path.exists() {
         write_json(&config_path, &config::default_config(root))?;
@@ -117,16 +130,31 @@ pub fn read_or_create_config(root: &Path) -> AppResult<WorkspaceConfig> {
     match serde_json::from_str::<WorkspaceConfig>(&raw) {
         Ok(mut cfg) => {
             if config::migrate_config(&mut cfg) {
-                let _ = write_json(&config_path, &cfg);
+                write_json(&config_path, &cfg)?;
             }
-            Ok(cfg)
+            Ok((cfg, None))
         }
-        Err(_) => {
-            let backup = config_path.with_extension("json.bak");
-            let _ = fs::rename(&config_path, &backup);
+        Err(error) => {
+            let mut backup = config_path.with_extension("json.bak");
+            if backup.exists() {
+                backup = config_path.with_extension(format!(
+                    "json.{}.bak",
+                    Local::now().format("%Y%m%d-%H%M%S-%f")
+                ));
+            }
+            // 先保留原文件，确认备份成功后才允许替换。
+            atomic_write(&backup, &raw)?;
             let fresh = config::default_config(root);
             write_json(&config_path, &fresh)?;
-            Ok(fresh)
+            let diagnostic = WorkspaceDiagnostic {
+                severity: "warning".into(),
+                message: format!(
+                    "工作区配置 config.json 解析失败（{}），已用默认配置重建；自定义字段设置可能丢失。原文件已备份为 {}，可手工修复后点“重读 MD”。",
+                    error, relative_path(root, &backup)
+                ),
+                path: Some(".legalbiz/config.json".into()),
+            };
+            Ok((fresh, Some(diagnostic)))
         }
     }
 }
@@ -136,26 +164,58 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> AppResult<()> {
         fs::create_dir_all(parent).map_err(stringify)?;
     }
     let raw = serde_json::to_string_pretty(value).map_err(stringify)?;
-    fs::write(path, raw).map_err(stringify)
+    atomic_write(path, raw)
 }
 
-fn read_records(root: &Path) -> AppResult<RecordReadResult> {
-    let mut records = Vec::new();
+/// 同目录写入后原子替换，避免中途失败截断原文。
+pub fn atomic_write(path: &Path, data: impl AsRef<[u8]>) -> AppResult<()> {
+    static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let temp = path.with_file_name(format!(
+        ".legalbiz-{}-{}.tmp",
+        std::process::id(),
+        SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let mut file = fs::File::create_new(&temp).map_err(stringify)?;
+    let result = (|| -> std::io::Result<()> {
+        if let Ok(meta) = fs::metadata(path) {
+            file.set_permissions(meta.permissions())?;
+        }
+        file.write_all(data.as_ref())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result.map_err(stringify)
+}
+
+pub fn scan_records(
+    root: &Path,
+    mut visit: impl FnMut(&Path) -> AppResult<()>,
+) -> Vec<WorkspaceDiagnostic> {
     let mut diagnostics = Vec::new();
     for entry in WalkDir::new(root)
         .max_depth(6)
         .into_iter()
         .filter_entry(|entry| {
-            !entry.path().components().any(|part| {
-                matches!(
-                    part.as_os_str().to_str(),
-                    Some(".legalbiz")
-                        | Some("ledgers")
-                        | Some("templates")
-                        | Some("inbox")
-                        | Some("notes")
-                )
-            })
+            !entry
+                .path()
+                .strip_prefix(root)
+                .unwrap_or(entry.path())
+                .components()
+                .any(|part| {
+                    matches!(
+                        part.as_os_str().to_str(),
+                        Some(".legalbiz")
+                            | Some("ledgers")
+                            | Some("templates")
+                            | Some("inbox")
+                            | Some("notes")
+                            | Some("attachments")
+                    ) || part.as_os_str().to_string_lossy().ends_with("-attachments")
+                })
         })
     {
         let entry = match entry {
@@ -182,60 +242,88 @@ fn read_records(root: &Path) -> AppResult<RecordReadResult> {
         if entry.file_name() == "README.md" {
             continue;
         }
-        match parse_markdown_record(root, entry.path()) {
-            Ok(Some(record)) => records.push(record),
-            Ok(None) => {}
-            Err(message) => diagnostics.push(record_diagnostic(root, entry.path(), message)),
+        if is_standard_record_path(root, entry.path()) {
+            if let Err(message) = visit(entry.path()) {
+                diagnostics.push(record_diagnostic(root, entry.path(), message));
+            }
+        } else if entry.depth() <= 4 && has_business_header(entry.path()) {
+            diagnostics.push(record_diagnostic(root, entry.path(),
+                "此 Markdown 含业务编号和模块，但不在标准记录位置，未计入台账。请核对原件和所属目录后重读 MD。"));
         }
     }
-
-    records.sort_by(|left, right| {
-        right
-            .date
-            .cmp(&left.date)
-            .then(left.title.cmp(&right.title))
-    });
-    Ok(RecordReadResult {
-        records,
-        diagnostics,
-    })
+    diagnostics.sort_by(|a, b| a.path.cmp(&b.path));
+    diagnostics
 }
 
-fn parse_markdown_record(root: &Path, path: &Path) -> AppResult<Option<RecordSummary>> {
-    let raw = fs::read_to_string(path).map_err(stringify)?;
-    let Some((frontmatter, body)) = split_frontmatter(&raw) else {
-        if is_standard_record_path(root, path) {
-            return Err("缺少或未闭合 YAML frontmatter，记录未被读取。".into());
-        }
-        return Ok(None);
+fn has_business_header(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(file) = fs::File::open(path) else {
+        return false;
     };
-    let value: Value = match serde_yaml::from_str(frontmatter) {
-        Ok(value) => value,
-        Err(error) => {
-            if is_standard_record_path(root, path) {
-                return Err(format!("YAML frontmatter 解析失败：{}", error));
-            }
-            return Ok(None);
-        }
+    let mut text = Vec::new();
+    if file.take(64 * 1024).read_to_end(&mut text).is_err() {
+        return false;
+    }
+    let raw = String::from_utf8_lossy(&text);
+    let Some((header, _)) = split_frontmatter(&raw) else {
+        return false;
     };
-    let Some(map) = value.as_object() else {
-        if is_standard_record_path(root, path) {
-            return Err("YAML frontmatter 必须是键值对象，记录未被读取。".into());
-        }
-        return Ok(None);
+    let Ok(fields) = serde_yaml::from_str::<Value>(header) else {
+        return false;
     };
+    fields
+        .get("id")
+        .and_then(Value::as_str)
+        .is_some_and(|id| !id.trim().is_empty())
+        && matches!(
+            fields.get("module").and_then(Value::as_str),
+            Some(
+                "client"
+                    | "service_contract"
+                    | "litigation"
+                    | "non_litigation"
+                    | "invoice"
+                    | "conflict_check"
+                    | "calendar_event"
+            )
+        )
+}
+
+pub fn read_record(root: &Path, relative: &str) -> AppResult<RecordSummary> {
+    let path = safe_join_relative(root, relative)?;
+    if !is_standard_record_path(root, &path) {
+        return Err("请选择标准工作区内的业务记录。".into());
+    }
+    let raw = fs::read_to_string(&path).map_err(stringify)?;
+    parse_record(root, &path, &raw)
+}
+
+pub fn parse_record(root: &Path, path: &Path, raw: &str) -> AppResult<RecordSummary> {
+    let (frontmatter, body) =
+        split_frontmatter(raw).ok_or("缺少或未闭合 YAML frontmatter，记录未被读取。")?;
+    let value: Value = serde_yaml::from_str(frontmatter)
+        .map_err(|error| format!("YAML frontmatter 解析失败：{}", error))?;
+    let map = value
+        .as_object()
+        .ok_or("YAML frontmatter 必须是键值对象，记录未被读取。")?;
     let fields = map.clone();
     let module = fields
         .get("module")
         .and_then(Value::as_str)
         .map(String::from)
-        .unwrap_or_else(|| infer_module_from_path(path));
+        .unwrap_or_else(|| infer_module_from_path(path.strip_prefix(root).unwrap_or(path)));
     let id = fields
         .get("id")
         .and_then(Value::as_str)
         .map(String::from)
         .unwrap_or_else(|| {
-            path.file_stem()
+            let id_path = if path.ends_with("index.md") {
+                path.parent().unwrap_or(path)
+            } else {
+                path
+            };
+            id_path
+                .file_stem()
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_string()
@@ -249,7 +337,7 @@ fn parse_markdown_record(root: &Path, path: &Path) -> AppResult<Option<RecordSum
         .to_string_lossy()
         .to_string();
 
-    Ok(Some(RecordSummary {
+    Ok(RecordSummary {
         id,
         module,
         title,
@@ -258,7 +346,8 @@ fn parse_markdown_record(root: &Path, path: &Path) -> AppResult<Option<RecordSum
         path: Some(relative),
         fields,
         body: Some(body.trim().to_string()),
-    }))
+        revision: Some(format!("{:x}", Sha256::digest(raw.as_bytes()))),
+    })
 }
 
 fn record_diagnostic(root: &Path, path: &Path, message: impl Into<String>) -> WorkspaceDiagnostic {
@@ -269,7 +358,7 @@ fn record_diagnostic(root: &Path, path: &Path, message: impl Into<String>) -> Wo
     }
 }
 
-fn relative_path(root: &Path, path: &Path) -> String {
+pub fn relative_path(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
         .to_string_lossy()
@@ -296,7 +385,7 @@ fn is_in_business_root(root: &Path, path: &Path) -> bool {
     )
 }
 
-fn is_standard_record_path(root: &Path, path: &Path) -> bool {
+pub fn is_standard_record_path(root: &Path, path: &Path) -> bool {
     let segments = relative_segments(root, path);
     match segments.as_slice() {
         [root_dir, _, file] if root_dir == "clients" || root_dir == "contracts" => {
@@ -308,7 +397,7 @@ fn is_standard_record_path(root: &Path, path: &Path) -> bool {
                 || root_dir == "invoices"
                 || root_dir == "calendar" =>
         {
-            file.ends_with(".md")
+            file != "index.md" && file.ends_with(".md")
         }
         _ => false,
     }
@@ -326,7 +415,14 @@ pub fn safe_join_relative(root: &Path, relative: &str) -> AppResult<PathBuf> {
     {
         return Err("只能访问工作区内的相对路径。".into());
     }
-    Ok(root.join(path))
+    let mut joined = root.to_path_buf();
+    for part in path.components() {
+        joined.push(part);
+        if joined.is_symlink() {
+            return Err("请勿通过符号链接访问工作区记录。".into());
+        }
+    }
+    Ok(joined)
 }
 
 pub fn split_frontmatter(raw: &str) -> Option<(&str, &str)> {
@@ -374,66 +470,6 @@ pub fn record_year(fields: &Map<String, Value>) -> String {
         .unwrap_or_else(|| Local::now().year().to_string())
 }
 
-pub fn next_record_id(root: &Path, module_key: &str, year: &str) -> String {
-    let prefix = match module_key {
-        "client" => "CLI",
-        "service_contract" => "CON",
-        "litigation" => "LIT",
-        "non_litigation" => "NON",
-        "invoice" => "INV",
-        "conflict_check" => "CHK",
-        "calendar_event" => "CAL",
-        _ => "REC",
-    };
-
-    let scan_dirs = match module_key {
-        "client" => vec![root.join("clients")],
-        "service_contract" => vec![root.join("contracts")],
-        "litigation" | "non_litigation" => vec![root.join("matters")],
-        "conflict_check" => vec![root.join("conflict-checks")],
-        "invoice" => vec![root.join("invoices")],
-        "calendar_event" => vec![root.join("calendar")],
-        _ => vec![root.to_path_buf()],
-    };
-
-    let mut highest = 0u32;
-    let pattern_prefix = format!("{}-{}-", prefix, year);
-
-    for dir in scan_dirs {
-        if !dir.exists() {
-            continue;
-        }
-        for entry in WalkDir::new(&dir)
-            .max_depth(4)
-            .into_iter()
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_type().is_file())
-        {
-            let path = entry.path();
-            if path.extension().and_then(|ext| ext.to_str()) != Some("md") {
-                continue;
-            }
-            if let Ok(raw) = fs::read_to_string(path) {
-                if let Some((frontmatter, _)) = split_frontmatter(&raw) {
-                    if let Ok(value) = serde_yaml::from_str::<Value>(frontmatter) {
-                        if let Some(id) = value.get("id").and_then(Value::as_str) {
-                            if let Some(suffix) = id.strip_prefix(&pattern_prefix) {
-                                if let Ok(num) = suffix.parse::<u32>() {
-                                    if num > highest {
-                                        highest = num;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    format!("{}-{}-{:04}", prefix, year, highest + 1)
-}
-
 fn infer_module_from_path(path: &Path) -> String {
     let segments: Vec<String> = path
         .components()
@@ -458,8 +494,8 @@ fn infer_module_from_path(path: &Path) -> String {
 pub fn title_from_fields(fields: &Map<String, Value>, fallback: &str) -> String {
     ["title", "name", "contract_title", "client_name"]
         .iter()
-        .find_map(|key| fields.get(*key).and_then(Value::as_str))
-        .filter(|value| !value.trim().is_empty())
+        .filter_map(|key| fields.get(*key).and_then(Value::as_str))
+        .find(|value| !value.trim().is_empty())
         .map(String::from)
         .unwrap_or_else(|| fallback.to_string())
 }
@@ -467,7 +503,8 @@ pub fn title_from_fields(fields: &Map<String, Value>, fallback: &str) -> String 
 fn status_from_fields(fields: &Map<String, Value>) -> Option<String> {
     ["status", "invoice_status", "conclusion"]
         .iter()
-        .find_map(|key| fields.get(*key).and_then(Value::as_str))
+        .filter_map(|key| fields.get(*key).and_then(Value::as_str))
+        .find(|value| !value.trim().is_empty())
         .map(String::from)
 }
 
@@ -486,8 +523,9 @@ pub fn date_from_fields(fields: &Map<String, Value>) -> String {
         "limitation_deadline",
     ]
     .iter()
-    .find_map(|key| fields.get(*key).and_then(Value::as_str))
-    .filter(|value| value.len() >= 7)
+    .filter_map(|key| fields.get(*key).and_then(Value::as_str))
+    .map(str::trim)
+    .find(|value| value.len() >= 7)
     .map(|value| value.chars().take(10).collect())
     .unwrap_or_else(|| Local::now().date_naive().to_string())
 }

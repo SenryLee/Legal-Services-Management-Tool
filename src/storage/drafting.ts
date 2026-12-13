@@ -1,9 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
-import Docxtemplater from 'docxtemplater'
-import { aiChat } from './ai'
-import { isTauri, safeParse } from './app-state'
+import { isTauri, safeParse } from './app-state.ts'
 import type { AISettings } from '../domain'
-import { FREE_DRAFT_SYSTEM_PROMPT, TEMPLATE_DRAFT_SYSTEM_PROMPT } from './drafting-logic'
+import { FREE_DRAFT_SYSTEM_PROMPT, TEMPLATE_DRAFT_SYSTEM_PROMPT } from './drafting-logic.ts'
 
 export { FREE_DRAFT_SYSTEM_PROMPT, TEMPLATE_DRAFT_SYSTEM_PROMPT }
 
@@ -184,9 +182,9 @@ export const syncTemplates = async (workspacePath: string): Promise<TemplateSync
   return invoke<TemplateSyncResult>('drafting_sync_templates', { workspacePath })
 }
 
-export const readTemplateMetadata = async (template: TemplateListItem): Promise<TemplateMetadata> => {
+export const readTemplateMetadata = async (workspacePath: string, template: TemplateListItem): Promise<TemplateMetadata> => {
   const raw = isTauri()
-    ? await invoke<string>('inbox_read_file_text', { storedPath: template.metaPath })
+    ? await invoke<string>('drafting_read_metadata', { workspacePath, templateId: template.id })
     : localStorage.getItem(browserMetaKey(template.metaPath))
   const parsed = safeParse<Partial<TemplateMetadata>>(raw, {})
   return {
@@ -295,10 +293,13 @@ export const extractTextFromDocx = async (base64: string): Promise<string> => {
   const lines: string[] = []
 
   for (let i = 0; i < paragraphs.length; i++) {
-    const texts = paragraphs[i].getElementsByTagName('w:t')
+    const parts = paragraphs[i].getElementsByTagName('*')
     let line = ''
-    for (let j = 0; j < texts.length; j++) {
-      line += texts[j].textContent || ''
+    for (let j = 0; j < parts.length; j++) {
+      const node = parts[j]
+      if (node.tagName === 'w:t') line += node.textContent || ''
+      else if (node.tagName === 'w:br' || node.tagName === 'w:cr') line += '\n'
+      else if (node.tagName === 'w:tab') line += '\t'
     }
     lines.push(line)
   }
@@ -362,6 +363,7 @@ export const detectVariables = async (
   text: string,
   settings: AISettings,
 ): Promise<VariableDetectionResult> => {
+  const { aiChat } = await import('./ai')
   const result = await aiChat(settings, [
     { role: 'system', content: VARIABLE_DETECTION_SYSTEM_PROMPT },
     {
@@ -613,9 +615,11 @@ export const generateDocument = async (
   templateBase64: string,
   variables: Record<string, string>,
 ): Promise<string> => {
-  const JSZip = await loadJSZip()
-  const zip = await JSZip.loadAsync(templateBase64, { base64: true })
-  const doc = new Docxtemplater(zip, {
+  const [{ default: Docxtemplater }, { default: PizZip }] = await Promise.all([
+    import('docxtemplater'),
+    import('pizzip'),
+  ])
+  const doc = new Docxtemplater(new PizZip(templateBase64, { base64: true }), {
     paragraphLoop: true,
     linebreaks: true,
     delimiters: { start: '{', end: '}' },
@@ -623,11 +627,7 @@ export const generateDocument = async (
 
   doc.render(variables)
 
-  // docxtemplater's getZip() returns JSZip; generateAsync is the v3 method
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const outputZip: any = doc.getZip()
-  const buffer: string = await outputZip.generateAsync({ type: 'base64' })
-  return buffer
+  return doc.getZip().generate({ type: 'base64', compression: 'DEFLATE' })
 }
 
 const escapeXml = (value: string): string =>
@@ -689,7 +689,10 @@ export const templateSupportsPlaceholder = async (
   const JSZip = await loadJSZip()
   const zip = await JSZip.loadAsync(templateBase64, { base64: true })
   const docXml = await zip.file('word/document.xml')?.async('text')
-  return Boolean(docXml?.includes(`{${placeholder}}`))
+  // Word 可能把同一占位符拆成多个 run。只合并段内文本，避免跨段误判。
+  return Boolean(docXml?.split('</w:p>').some((part) =>
+    part.replace(/<[^>]*>/g, '').includes(`{${placeholder}}`),
+  ))
 }
 
 // ---------------------------------------------------------------------------

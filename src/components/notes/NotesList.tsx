@@ -1,4 +1,4 @@
-import { Search, Plus, StickyNote } from 'lucide-react';
+import { Search, Plus } from 'lucide-react';
 import type { NoteSummary } from '../../storage/notes';
 
 interface NotesListProps {
@@ -16,7 +16,7 @@ export function NotesList({ notes, selectedNoteId, onSelectNote, onSearchChange,
       <div className="notes-list-header">
         <div className="notes-list-title">笔记</div>
         <div className="notes-search">
-          <Search size={16} color="var(--glass-muted)" />
+          <Search size={15} />
           <input
             type="text"
             placeholder="搜索笔记..."
@@ -33,13 +33,13 @@ export function NotesList({ notes, selectedNoteId, onSelectNote, onSearchChange,
       <div className="notes-card-list">
         {notes.length === 0 ? (
           <div className="notes-empty" style={{ height: 'auto', padding: '40px 20px' }}>
-            <StickyNote size={48} style={{ opacity: 0.2, color: 'var(--apple-blue)' }} />
+
             <p style={{ fontSize: 13 }}>{searchQuery ? '没有匹配的笔记' : '还没有笔记'}</p>
           </div>
         ) : (
           notes.map(note => (
-            <div
-              key={note.id}
+            <button type="button"
+              key={note.path}
               className={`note-card ${selectedNoteId === note.id ? 'selected' : ''}`}
               onClick={() => onSelectNote(note)}
             >
@@ -59,7 +59,7 @@ export function NotesList({ notes, selectedNoteId, onSelectNote, onSearchChange,
                   {note.tags.length > 3 && <span className="note-tag">+{note.tags.length - 3}</span>}
                 </div>
               )}
-            </div>
+            </button>
           ))
         )}
       </div>

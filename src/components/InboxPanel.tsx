@@ -1,19 +1,23 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listen } from '@tauri-apps/api/event'
-import { isTauri, isAiReady } from '../storage'
-import { importFilesByPath, importFiles, listPending, runPipeline, confirmCreate, confirmAttach, skipEntry, clearAll, mergeInboxEntries } from '../inbox'
-import { MODULE_ORDER, type AISettings, type FieldDefinition, type InboxEntry, type ModuleKey, type RecordSummary, type WorkspaceConfig, type WorkspaceSnapshot } from '../domain'
+import { FileInput, FileText, X } from 'lucide-react'
+import { useSlidingLens } from '../liquid-glass/useSlidingLens'
+import { isTauri, isAiReady, pickFilesToAttach } from '../storage'
+import {
+  importFilesByPath, importFiles, listPending, runPipeline, confirmCreate, confirmAttach,
+  skipEntry, restoreSkipped, clearAll, mergeInboxEntries,
+} from '../inbox'
+import {
+  MODULE_ORDER, emptyRecordFor, type AISettings, type InboxEntry, type ModuleKey,
+  type RecordSummary, type WorkspaceConfig, type WorkspaceSnapshot,
+} from '../domain'
+import { buildRelationIndex, prepareRecord } from '../shared/relations'
+import { confirmAction, formatBytes, friendlyError } from '../shared/utils'
+import DynamicForm from './DynamicForm'
+import MarkdownEditor from './MarkdownEditor'
+import '../ledger.css'
 
-export default function InboxPanel({
-  workspacePath,
-  records,
-  config,
-  aiSettings,
-  onSnapshot,
-  setStatus,
-  onConfigureAi,
-  onNavigate,
-}: {
+type Props = {
   workspacePath: string
   records: RecordSummary[]
   config: WorkspaceConfig
@@ -21,603 +25,219 @@ export default function InboxPanel({
   onSnapshot: (snap: WorkspaceSnapshot) => void
   setStatus: (msg: string) => void
   onConfigureAi: () => void
-  onNavigate: (module: ModuleKey) => void
-}) {
-  const [entries, setEntries] = useState<InboxEntry[]>([])
-  const [busy, setBusy] = useState(false)
-  const [analyzing, setAnalyzing] = useState<string | null>(null)
-  const [listError, setListError] = useState<string>('')
-  const [tab, setTab] = useState<'all' | 'pending' | 'skipped'>('all')
+  onDirtyChange: (dirty: boolean) => void
+}
 
-  const refresh = useCallback(async () => {
-    if (!workspacePath) return
-    try {
-      const pending = await listPending(workspacePath)
-      setEntries(mergeInboxEntries(pending))
-      setListError('')
-    } catch (err) {
-      setListError(`收件箱读取失败：${String(err)}`)
-    }
+export default function InboxPanel(props: Props) {
+  const { workspacePath, records, config, aiSettings, onSnapshot, setStatus, onConfigureAi } = props
+  const [entries, setEntries] = useState<InboxEntry[]>([])
+  const [editing, setEditing] = useState<InboxEntry>()
+  const [busy, setBusy] = useState(false)
+  const [analyzing, setAnalyzing] = useState('')
+  const [error, setError] = useState('')
+  const [tab, setTab] = useState('全部')
+  const active = useRef(false)
+  const input = useRef<HTMLInputElement>(null)
+  const inboxTabsRef = useRef<HTMLDivElement>(null)
+  const inboxLensRef = useSlidingLens(inboxTabsRef, 'button.active', [tab, entries.length], 'horizontal')
+  const pending = entries.filter(e => e.userDecision === 'pending')
+  const skipped = entries.filter(e => e.userDecision === 'skipped')
+  const queue = pending.filter(e => !e.pipeline)
+  const groups = { '全部': entries, '待处理': pending, '已跳过': skipped }
+  const visible = tab === '已跳过' ? skipped : tab === '待处理' ? pending : entries
+
+  useEffect(() => {
+    active.current = true
+    let disposed = false
+    listPending(workspacePath).then(items => {
+      if (!disposed) setEntries(prev => mergeInboxEntries(items, prev))
+    }).catch(err => setError('收件箱读取失败：' + friendlyError(err)))
+    return () => { disposed = true; active.current = false }
   }, [workspacePath])
 
-  useEffect(() => {
-    refresh()
-  }, [refresh])
+  const perform = useCallback(async (task: () => Promise<void>) => {
+    setBusy(true)
+    setError('')
+    try { await task() }
+    catch (e) { setError(friendlyError(e)) }
+    finally { setBusy(false) }
+  }, [])
 
-  // Tauri 原生拖拽事件监听（路径去重，防止重复导入）
+  const add = useCallback((files?: File[] | string[]) => perform(async () => {
+    const selected = files ?? await pickFilesToAttach()
+    if (!selected.length) return
+    const added = isTauri() ? await importFilesByPath(workspacePath, selected as string[])
+      : await importFiles(workspacePath, selected as File[])
+    setEntries(prev => mergeInboxEntries(added, prev))
+    setTab('待处理')
+    if (added.length !== selected.length) setError('部分文件无法导入，请检查文件是否可读。')
+    if (active.current) setStatus('已导入 ' + added.length + ' 份材料。')
+  }), [perform, workspacePath, setStatus])
+
   useEffect(() => {
-    if (!isTauri()) return
+    if (!isTauri() || busy || editing) return
+    let disposed = false
     let unlisten: (() => void) | undefined
-    const recentlyImported = new Set<string>()
-    let clearTimer: ReturnType<typeof setTimeout> | undefined
-    const setup = async () => {
-      unlisten = await listen<{ paths: string[]; position: { x: number; y: number } }>(
-        'tauri://drag-drop',
-        async (event) => {
-          const paths = event.payload.paths
-          if (!paths || paths.length === 0) return
-          // 路径去重：过滤掉最近已导入的路径
-          const newPaths = paths.filter((p) => !recentlyImported.has(p))
-          if (newPaths.length === 0) return
-          for (const p of newPaths) recentlyImported.add(p)
-          // 3 秒后清除去重缓存
-          if (clearTimer) clearTimeout(clearTimer)
-          clearTimer = setTimeout(() => recentlyImported.clear(), 3000)
-          setBusy(true)
-          try {
-            const newEntries = await importFilesByPath(workspacePath, newPaths)
-            setEntries((prev) => mergeInboxEntries(newEntries, prev))
-            setStatus(`已导入 ${newEntries.length} 个文件到收件箱。`)
-          } catch (err) {
-            setStatus(`导入失败：${String(err)}`)
-          } finally {
-            setBusy(false)
-          }
-        },
-      )
-    }
-    setup()
-    return () => {
-      if (unlisten) unlisten()
-      if (clearTimer) clearTimeout(clearTimer)
-    }
-  }, [workspacePath, setStatus])
+    listen<{ paths: string[] }>('tauri://drag-drop', event => {
+      if (!disposed && event.payload.paths?.length) void add([...new Set(event.payload.paths)])
+    }).then(off => { if (disposed) off(); else unlisten = off }).catch(e => setError(friendlyError(e)))
+    return () => { disposed = true; unlisten?.() }
+  }, [add, busy, editing])
 
-  const handleDrop = useCallback(
-    async (event: React.DragEvent) => {
-      event.preventDefault()
-      // Tauri 模式下由 tauri://drag-drop 事件处理，避免重复
-      if (isTauri()) return
-      const files = Array.from(event.dataTransfer.files)
-      if (files.length === 0) return
-      setBusy(true)
+  const analyze = (list: InboxEntry[]) => {
+    if (!isAiReady(aiSettings)) { onConfigureAi(); return }
+    void perform(async () => {
       try {
-        const newEntries = await importFiles(workspacePath, files)
-        setEntries((prev) => mergeInboxEntries(newEntries, prev))
-        setStatus(`已导入 ${files.length} 个文件到收件箱。`)
-      } catch (err) {
-        setStatus(`导入失败：${String(err)}`)
-      } finally {
-        setBusy(false)
-      }
-    },
-    [workspacePath, setStatus],
-  )
-
-  const handleFilePick = useCallback(
-    async (event: React.ChangeEvent<HTMLInputElement>) => {
-      const files = Array.from(event.target.files ?? [])
-      if (files.length === 0) return
-      setBusy(true)
-      try {
-        // 文件选择器：两种模式都用 importFiles（通过 File 对象）
-        // Tauri 模式下 importFiles 内部会调用 Rust 命令
-        const newEntries = await importFiles(workspacePath, files)
-        setEntries((prev) => mergeInboxEntries(newEntries, prev))
-        setStatus(`已导入 ${newEntries.length} 个文件到收件箱。`)
-      } catch (err) {
-        setStatus(`导入失败：${String(err)}`)
-      } finally {
-        setBusy(false)
-        event.target.value = ''
-      }
-    },
-    [workspacePath, setStatus],
-  )
-
-  const handleClearAll = useCallback(async () => {
-    if (!confirm('确定清空所有待处理的收件箱条目？此操作不可撤销。')) return
-    setBusy(true)
-    try {
-      await clearAll(workspacePath)
-      setEntries([])
-      setStatus('收件箱已清空。')
-    } catch (err) {
-      setStatus(`清空失败：${String(err)}`)
-    } finally {
-      setBusy(false)
-    }
-  }, [workspacePath, setStatus])
-
-  const handleAnalyze = useCallback(
-    async (entry: InboxEntry) => {
-      if (!isAiReady(aiSettings)) {
-        setStatus('请先在设置中配置 AI API Key。')
-        onConfigureAi()
-        return
-      }
-      setAnalyzing(entry.id)
-      try {
-        const updated = await runPipeline(workspacePath, entry, records, config, aiSettings)
-        setEntries((prev) => prev.map((e) => (e.id === entry.id ? updated : e)))
-        setStatus(`分析完成：${updated.pipeline?.classify.documentType ?? '未知类型'}`)
-      } catch (err) {
-        setStatus(`分析失败：${String(err)}`)
-      } finally {
-        setAnalyzing(null)
-      }
-    },
-    [workspacePath, records, config, aiSettings, setStatus, onConfigureAi],
-  )
-
-  const handleConfirmCreate = useCallback(
-    async (entry: InboxEntry, targetModule: ModuleKey, fields: Record<string, string>, body: string) => {
-      setBusy(true)
-      try {
-        const snap = await confirmCreate(
-          workspacePath,
-          entry.id,
-          targetModule,
-          fields,
-          body,
-        )
-        onSnapshot(snap)
-        setEntries((prev) => prev.filter((e) => e.id !== entry.id))
-        onNavigate(targetModule)
-        setStatus(`已保存到「${config.modules[targetModule]?.label ?? targetModule}」。`)
-      } catch (err) {
-        setStatus(`创建失败：${String(err)}`)
-      } finally {
-        setBusy(false)
-      }
-    },
-    [workspacePath, onSnapshot, onNavigate, config.modules, setStatus],
-  )
-
-  const handleConfirmAttach = useCallback(
-    async (entry: InboxEntry) => {
-      if (!entry.pipeline?.suggest.existingRecordId) return
-      setBusy(true)
-      try {
-        const snap = await confirmAttach(
-          workspacePath,
-          entry.id,
-          entry.pipeline.suggest.existingRecordId,
-          entry.pipeline.suggest.targetModule,
-        )
-        onSnapshot(snap)
-        setEntries((prev) => prev.filter((e) => e.id !== entry.id))
-        setStatus('已关联到现有记录。')
-      } catch (err) {
-        setStatus(`关联失败：${String(err)}`)
-      } finally {
-        setBusy(false)
-      }
-    },
-    [workspacePath, onSnapshot, setStatus],
-  )
-
-  const handleSkip = useCallback(
-    async (entry: InboxEntry) => {
-      try {
-        await skipEntry(workspacePath, entry.id)
-        setEntries((prev) => prev.map((e) => (e.id === entry.id ? { ...e, userDecision: 'skipped' } : e)))
-        setStatus('已跳过。')
-      } catch (err) {
-        setStatus(`跳过失败：${String(err)}`)
-      }
-    },
-    [workspacePath, setStatus],
-  )
-
-  const handleAnalyzeAll = useCallback(async () => {
-    if (!isAiReady(aiSettings)) {
-      setStatus('请先在设置中配置 AI API Key。')
-      onConfigureAi()
-      return
-    }
-    const pending = entries.filter((e) => !e.pipeline && e.userDecision !== 'skipped')
-    if (pending.length === 0) {
-      setStatus('没有待分析的文件。')
-      return
-    }
-    setBusy(true)
-    let done = 0
-    for (const entry of pending) {
-      setAnalyzing(entry.id)
-      try {
-        const updated = await runPipeline(workspacePath, entry, records, config, aiSettings)
-        setEntries((prev) => prev.map((e) => (e.id === entry.id ? updated : e)))
-        done++
-      } catch (err) {
-        setStatus(`分析失败（${entry.sourceFile.originalName}）：${String(err)}`)
-      }
-    }
-    setAnalyzing(null)
-    setBusy(false)
-    setStatus(`批量分析完成，共处理 ${done}/${pending.length} 个文件。`)
-  }, [entries, workspacePath, records, config, aiSettings, setStatus, onConfigureAi])
-
-  return (
-    <div className="panel" style={{ padding: '1.5rem' }}>
-      <div
-        onDrop={handleDrop}
-        onDragOver={(e) => e.preventDefault()}
-        style={{
-          border: '2px dashed #d8d0c1',
-          borderRadius: 8,
-          padding: '2rem',
-          textAlign: 'center',
-          marginBottom: '1rem',
-          background: '#faf8f4',
-          cursor: 'pointer',
-        }}
-      >
-        <p style={{ margin: 0, color: '#6f675b' }}>
-          拖拽文件到此处，或
-          <label style={{ color: '#3b5bdb', cursor: 'pointer', marginLeft: 4 }}>
-            点击选择文件
-            <input
-              type="file"
-              multiple
-              style={{ display: 'none' }}
-              onChange={handleFilePick}
-              accept=".pdf,.docx,.doc,.txt,.md,.jpg,.jpeg,.png"
-            />
-          </label>
-        </p>
-        <p style={{ margin: '0.5rem 0 0', fontSize: 12, color: '#9a8f82' }}>
-          支持 PDF、DOCX、TXT、MD、图片等格式
-        </p>
-      </div>
-
-      {listError ? (
-        <div
-          style={{
-            background: '#fef2f2',
-            border: '1px solid #fecaca',
-            color: '#b91c1c',
-            padding: '0.75rem 1rem',
-            borderRadius: 8,
-            marginBottom: '1rem',
-            fontSize: 13,
-          }}
-        >
-          {listError}
-        </div>
-      ) : null}
-
-      {entries.length > 0 && (
-        <div className="inbox-toolbar">
-          <div className="inbox-tabs">
-            {(['all', 'pending', 'skipped'] as const).map((key) => {
-              const count = key === 'all' ? entries.length : key === 'pending' ? entries.filter((e) => e.userDecision !== 'skipped').length : entries.filter((e) => e.userDecision === 'skipped').length
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className={`inbox-tab ${tab === key ? 'active' : ''}`}
-                  onClick={() => setTab(key)}
-                >
-                  {key === 'all' ? '全部' : key === 'pending' ? '待处理' : '已跳过'}
-                  <em>{count}</em>
-                </button>
-              )
-            })}
-          </div>
-          <div className="inbox-actions">
-            <button
-              type="button"
-              className="primary"
-              onClick={handleAnalyzeAll}
-              disabled={busy || entries.filter((e) => !e.pipeline && e.userDecision !== 'skipped').length === 0}
-            >
-              全部处理
-            </button>
-            <button
-              type="button"
-              onClick={handleClearAll}
-              disabled={busy}
-            >
-              全部清空
-            </button>
-          </div>
-        </div>
-      )}
-
-      {(() => {
-        const filtered = tab === 'all' ? entries : tab === 'pending' ? entries.filter((e) => e.userDecision !== 'skipped') : entries.filter((e) => e.userDecision === 'skipped')
-        if (filtered.length === 0) {
-          return (
-            <p style={{ textAlign: 'center', color: '#9a8f82', padding: '2rem' }}>
-              {entries.length === 0 ? '收件箱为空。拖入文件开始智能分析。' : '当前标签下没有条目。'}
-            </p>
-          )
+        for (const entry of list) {
+          if (!active.current) break
+          setAnalyzing(entry.id)
+          const next = await runPipeline(workspacePath, entry, records, config, aiSettings)
+          setEntries(prev => prev.map(e => e.id === entry.id ? next : e))
         }
-        return (
-          <div style={{ display: 'grid', gap: '1rem' }}>
-            {filtered.map((entry) => (
-              <InboxEntryCard
-                key={entry.id}
-                entry={entry}
-                config={config}
-                busy={busy}
-                analyzing={analyzing === entry.id}
-                onAnalyze={handleAnalyze}
-                onConfirmCreate={handleConfirmCreate}
-                onConfirmAttach={handleConfirmAttach}
-                onSkip={handleSkip}
-              />
-            ))}
-          </div>
-        )
-      })()}
+      } finally { setAnalyzing('') }
+    })
+  }
+  const toggle = (entry: InboxEntry) => perform(async () => {
+    if (entry.userDecision === 'skipped') {
+      const next = await restoreSkipped(workspacePath, entry)
+      setEntries(prev => mergeInboxEntries([next], prev.filter(e => e.id !== entry.id)))
+      setTab('待处理')
+    } else {
+      await skipEntry(workspacePath, entry.id)
+      setEntries(prev => prev.map(e => e.id === entry.id ? { ...entry, userDecision: 'skipped' } : e))
+    }
+  })
+  const clear = () => perform(async () => {
+    if (!await confirmAction('确认清空 ' + pending.length + ' 份待处理材料及收件箱内的原件副本吗？此操作不可撤销。已跳过的材料将保留。')) return
+    await clearAll(workspacePath)
+    setEntries(skipped)
+    setTab('全部')
+  })
+  const done = (id: string, snapshot: WorkspaceSnapshot) => {
+    onSnapshot(snapshot)
+    setEntries(prev => prev.filter(item => item.id !== id))
+    setEditing(undefined)
+    if (active.current) setStatus('已归档，可在对应台账查看。')
+  }
+  const attach = (entry: InboxEntry) => perform(async () => {
+    const suggestion = entry.pipeline?.suggest
+    if (!suggestion?.existingRecordId || !await confirmAction('确认把材料作为附件关联到 ' + suggestion.existingRecordId + ' 吗？')) return
+    done(entry.id, await confirmAttach(workspacePath, entry.id, suggestion.existingRecordId, suggestion.targetModule))
+  })
+
+  return <div className="inbox-page">
+    <div className="inbox-drop" onDragOver={e => e.preventDefault()} onDrop={e => {
+      e.preventDefault()
+      if (!isTauri() && !busy) void add(Array.from(e.dataTransfer.files))
+    }}>
+      <FileInput size={28}/><strong>将材料拖到这里</strong>
+      <span>{isTauri() ? '原件副本保存在工作区。可直接建档，也可确认后使用 AI 分析。' : '浏览器演示只记录文件信息。请使用桌面版保存原件或分析材料。'}</span>
+      <button className="primary" disabled={busy} onClick={() => isTauri() ? add() : input.current?.click()}>选择文件</button>
+      <input type="file" multiple hidden ref={input} onChange={e => { void add(Array.from(e.target.files ?? [])); e.target.value = '' }}/>
     </div>
-  )
+    {error && <p role="alert">{error}</p>}
+    {!!entries.length && <div className="inbox-toolbar">
+      <div ref={inboxTabsRef} className="inbox-tabs lg-lens-track">
+        <div ref={inboxLensRef} className="lg-sliding-lens" aria-hidden="true" />
+        {Object.entries(groups).map(([name, items]) => <button type="button" key={name} aria-pressed={name === tab}
+          className={tab === name ? 'active' : ''} onClick={() => setTab(name)}>{name}<em>{items.length}</em></button>)}
+      </div>
+      <div className="inbox-actions">
+        {isTauri() && <button disabled={busy || !queue.length} onClick={() => analyze(queue)}>批量分析</button>}
+        <button disabled={busy || !pending.length} onClick={clear}>清空待处理</button>
+      </div>
+    </div>}
+    {!!entries.length && !visible.length && <p className="empty-state">暂无{tab}材料</p>}
+    {visible.map(entry => {
+      const result = entry.pipeline
+      return <article className="panel inbox-entry" key={entry.id}>
+        <div className="inbox-actions"><FileText size={17}/><strong>{entry.sourceFile.originalName}</strong>
+          <small className="muted">{formatBytes(entry.sourceFile.sizeBytes)} · {new Date(entry.createdAt).toLocaleString('zh-CN')}</small>
+        </div>
+        {entry.userDecision === 'skipped' ? <div className="inbox-actions"><span className="muted">已跳过</span>
+          <button onClick={() => toggle(entry)} disabled={busy}>恢复待处理</button></div> : <>
+          {result && <div>
+            <p>{result.classify.documentType} · 置信度 {Math.round(result.classify.confidence * 100)}% · {result.suggest.reasoning}</p>
+            {result.suggest.conflictWarning && <p role="alert">{result.suggest.conflictWarning}</p>}
+            <details><summary>查看提取字段</summary>{Object.entries(result.suggest.suggestedFields).map(([key, value]) =>
+              <p key={key}>{config.modules[result.suggest.targetModule]?.fields.find(f => f.key === key)?.label ?? key} {value}</p>)}</details>
+          </div>}
+          <div className="inbox-actions">
+            <button className="primary" disabled={busy} onClick={() => setEditing(entry)}>{result ? '核对并建档' : '手动建档'}</button>
+            {result?.suggest.existingRecordId && <button disabled={busy} onClick={() => attach(entry)}>关联到 {result.suggest.existingRecordId}</button>}
+            {isTauri() && <button disabled={busy} onClick={() => analyze([entry])}>{analyzing === entry.id ? '正在分析…' : result ? '重新分析' : 'AI 分析'}</button>}
+            <button className="ghost" disabled={busy} onClick={() => toggle(entry)}>跳过</button>
+          </div>
+        </>}
+      </article>
+    })}
+    {editing && <ArchiveEditor {...props} entry={editing} close={() => setEditing(undefined)} done={done}/>}
+  </div>
 }
 
-function InboxEntryCard({
-  entry,
-  config,
-  busy,
-  analyzing,
-  onAnalyze,
-  onConfirmCreate,
-  onConfirmAttach,
-  onSkip,
-}: {
+function ArchiveEditor({ entry, config, workspacePath, records, close, done, onDirtyChange }: Props & {
   entry: InboxEntry
-  config: WorkspaceConfig
-  busy: boolean
-  analyzing: boolean
-  onAnalyze: (entry: InboxEntry) => void
-  onConfirmCreate: (entry: InboxEntry, targetModule: ModuleKey, fields: Record<string, string>, body: string) => void
-  onConfirmAttach: (entry: InboxEntry) => void
-  onSkip: (entry: InboxEntry) => void
+  close: () => void
+  done: (id: string, next: WorkspaceSnapshot) => void
 }) {
-  const pipeline = entry.pipeline
-  const initialModule = pipeline?.suggest.targetModule ?? 'non_litigation'
-  const [targetModule, setTargetModule] = useState<ModuleKey>(initialModule)
-  const [fieldDraft, setFieldDraft] = useState<Record<string, string>>(pipeline?.suggest.suggestedFields ?? {})
-  const [bodyDraft, setBodyDraft] = useState(pipeline?.suggest.suggestedBody ?? '')
-
+  const dialog = useRef<HTMLDialogElement>(null)
+  const suggestion = entry.pipeline?.suggest
+  const [target, setTarget] = useState<ModuleKey>(suggestion?.targetModule ?? 'non_litigation')
+  const [busy, setBusy] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [body, setBody] = useState(suggestion?.suggestedBody ?? '')
+  const [message, setMessage] = useState('')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [drafts, setDrafts] = useState<Partial<Record<ModuleKey, Record<string, unknown>>>>({})
+  const index = useMemo(() => buildRelationIndex(records), [records])
+  const definition = config.modules[target]
+  const defaults = emptyRecordFor(definition)
+  const title = definition.fields.find(f => ['name','title'].includes(f.key))
+  if (title) defaults[title.key] = entry.sourceFile.originalName.replace(/\.[^.]+$/, '')
+  if (target === suggestion?.targetModule) {
+    for (const field of definition.fields) {
+      const value = suggestion.suggestedFields[field.key]
+      if (!value) continue
+      defaults[field.key] = field.type === 'boolean' ? ['true','是'].includes(value) :
+        field.type === 'multi_select' ? value.split(/[,，、]/) : value
+    }
+  }
+  const form = drafts[target] ?? defaults
   useEffect(() => {
-    if (!pipeline) return
-    setTargetModule(pipeline.suggest.targetModule)
-    setFieldDraft(pipeline.suggest.suggestedFields)
-    setBodyDraft(pipeline.suggest.suggestedBody ?? '')
-  }, [entry.id, pipeline])
+    const element = dialog.current!
+    element.showModal()
+    return () => element.close()
+  }, [])
+  useEffect(() => {
+    onDirtyChange(dirty)
+    return () => onDirtyChange(false)
+  }, [dirty, onDirtyChange])
 
-  const module = config.modules[targetModule]
-  const moduleFields = module?.fields ?? []
-  const updateField = (key: string, value: string) => {
-    setFieldDraft((prev) => ({ ...prev, [key]: value }))
+  const cancel = async () => {
+    if (!busy && (!dirty || await confirmAction('确认放弃未保存的建档信息吗？'))) close()
   }
-  const buildCreateFields = (): Record<string, string> => {
-    const allowedKeys = moduleFields.map((field) => field.key)
-    const keys = allowedKeys.length > 0 ? allowedKeys : Object.keys(fieldDraft)
-    const next: Record<string, string> = {}
-    for (const key of keys) {
-      const value = (fieldDraft[key] ?? '').trim()
-      if (value) next[key] = value
-    }
-    const titleField = moduleFields.find((field) => field.key === 'title' || field.key === 'name')
-    if (titleField && !next[titleField.key]) {
-      next[titleField.key] = entry.sourceFile.originalName.replace(/\.[^.]+$/, '')
-    }
-    return next
+  const save = async () => {
+    if (busy) return
+    const { fields, issues } = prepareRecord(target, definition.fields, form, index)
+    setErrors(issues)
+    if (Object.keys(issues).length) { setMessage('请核对标注的字段。'); return }
+    setBusy(true)
+    try { done(entry.id, await confirmCreate(workspacePath, entry.id, target, fields, body)) }
+    catch (e) { setMessage(friendlyError(e)) }
+    finally { setBusy(false) }
   }
-
-  return (
-    <div
-      style={{
-        border: '1px solid #ded8cb',
-        borderRadius: 8,
-        padding: '1rem',
-        background: '#fffdf7',
-      }}
-    >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-        <div>
-          <strong>{entry.sourceFile.originalName}</strong>
-          <span style={{ marginLeft: 8, fontSize: 12, color: '#9a8f82' }}>
-            {(entry.sourceFile.sizeBytes / 1024).toFixed(1)} KB
-          </span>
-        </div>
-        <span style={{ fontSize: 12, color: '#9a8f82' }}>
-          {new Date(entry.createdAt).toLocaleString('zh-CN')}
-        </span>
-      </div>
-
-      <div className="inbox-pipeline-steps">
-        {[
-          { label: '文件分类', done: Boolean(pipeline) },
-          { label: '信息提取', done: Boolean(pipeline?.extract) },
-          { label: '冲突检测', done: Boolean(pipeline?.match) },
-          { label: '生成建议', done: Boolean(pipeline?.suggest) },
-        ].map((step, idx, arr) => (
-          <div key={step.label} className={`pipeline-step ${analyzing ? 'active' : ''} ${step.done ? 'done' : ''}`}>
-            <span className="pipeline-dot" />
-            <span className="pipeline-label">{step.label}</span>
-            {idx < arr.length - 1 ? <span className="pipeline-connector" /> : null}
-          </div>
-        ))}
-      </div>
-
-      {entry.userDecision === 'skipped' ? (
-        <div className="inbox-skipped-banner">
-          <span>已跳过</span>
-          <button type="button" onClick={() => onAnalyze(entry)} disabled={busy || analyzing}>
-            重新分析
-          </button>
-        </div>
-      ) : !pipeline ? (
-        <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
-          <button
-            type="button"
-            className="primary"
-            onClick={() => onAnalyze(entry)}
-            disabled={busy || analyzing}
-          >
-            {analyzing ? '分析中...' : 'AI 分析'}
-          </button>
-          <button type="button" onClick={() => onSkip(entry)} disabled={busy}>
-            跳过
-          </button>
-        </div>
-      ) : (
-        <div>
-          <div style={{ fontSize: 13, color: '#4a4540', lineHeight: 1.6 }}>
-            <p style={{ margin: '0 0 0.25rem' }}>
-              <strong>文档类型：</strong>{pipeline.classify.documentType}
-              <span style={{ marginLeft: 8, fontSize: 12, color: '#9a8f82' }}>
-                置信度 {(pipeline.classify.confidence * 100).toFixed(0)}%
-              </span>
-            </p>
-            <p style={{ margin: '0 0 0.25rem' }}>
-              <strong>建议操作：</strong>
-              {pipeline.suggest.action === 'create_new'
-                ? '创建新记录'
-                : pipeline.suggest.action === 'attach_to_existing'
-                  ? `关联到 ${pipeline.match.existingRecord?.title ?? '现有记录'}`
-                  : '创建笔记'}
-            </p>
-            {pipeline.suggest.conflictWarning && (
-              <p style={{ margin: '0.25rem 0', color: '#b35c1e', fontSize: 12 }}>
-                ⚠ {pipeline.suggest.conflictWarning}
-              </p>
-            )}
-            {Object.keys(pipeline.suggest.suggestedFields).length > 0 && (
-              <details style={{ marginTop: '0.5rem' }}>
-                <summary style={{ cursor: 'pointer', fontSize: 12, color: '#6f675b' }}>
-                  查看抽取字段 ({Object.keys(pipeline.suggest.suggestedFields).length})
-                </summary>
-                <div style={{ marginTop: '0.25rem', fontSize: 12 }}>
-                  {Object.entries(pipeline.suggest.suggestedFields).map(([key, value]) => (
-                    <div key={key}>
-                      <span style={{ color: '#6f675b' }}>{key}:</span> {value}
-                    </div>
-                  ))}
-                </div>
-              </details>
-            )}
-            <div style={{ marginTop: '0.75rem', display: 'grid', gap: '0.75rem' }}>
-              <label style={{ display: 'grid', gap: 4 }}>
-                <span style={{ fontSize: 12, color: '#6f675b' }}>保存到板块</span>
-                <select
-                  value={targetModule}
-                  onChange={(event) => setTargetModule(event.target.value as ModuleKey)}
-                >
-                  {MODULE_ORDER.map((key) => (
-                    <option key={key} value={key}>
-                      {config.modules[key]?.label ?? key}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div style={{ display: 'grid', gap: '0.5rem' }}>
-                {moduleFields.map((field) => (
-                  <InboxFieldEditor
-                    key={field.key}
-                    field={field}
-                    value={fieldDraft[field.key] ?? ''}
-                    onChange={(value) => updateField(field.key, value)}
-                  />
-                ))}
-              </div>
-              <label style={{ display: 'grid', gap: 4 }}>
-                <span style={{ fontSize: 12, color: '#6f675b' }}>正文备注</span>
-                <textarea
-                  value={bodyDraft}
-                  onChange={(event) => setBodyDraft(event.target.value)}
-                  rows={3}
-                  placeholder="可补充这份文件的处理说明、来源或下一步事项。"
-                />
-              </label>
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.75rem' }}>
-            <button
-              type="button"
-              className="primary"
-              onClick={() => onConfirmCreate(entry, targetModule, buildCreateFields(), bodyDraft)}
-              disabled={busy}
-            >
-              保存到{module?.label ?? targetModule}
-            </button>
-            {pipeline.suggest.action === 'attach_to_existing' && pipeline.match.existingRecord && (
-              <button
-                type="button"
-                onClick={() => onConfirmAttach(entry)}
-                disabled={busy}
-              >
-                仅关联附件
-              </button>
-            )}
-            <button type="button" onClick={() => onAnalyze(entry)} disabled={busy || analyzing}>
-              {analyzing ? '重新分析中...' : '重新分析'}
-            </button>
-            <button type="button" onClick={() => onSkip(entry)} disabled={busy}>
-              跳过
-            </button>
-          </div>
-        </div>
-      )}
+  return <dialog ref={dialog} className="ledger-editor" aria-label="材料建档" onCancel={e => { e.preventDefault(); void cancel() }}>
+    <header><h2>材料建档</h2><button className="ghost" disabled={busy} onClick={cancel} aria-label="取消建档"><X size={18}/></button></header>
+    <div className="ledger-editor-body" inert={busy}>
+      <p className="linked-event-note">{entry.sourceFile.originalName}</p>
+      <label className="field">保存到<select value={target} onChange={e => {
+        setTarget(e.target.value as ModuleKey); setErrors({}); setMessage('')
+      }}>{MODULE_ORDER.map(key => <option value={key} key={key}>{config.modules[key].label}</option>)}</select></label>
+      <DynamicForm key={target} moduleKey={target} fields={definition.fields} value={form} relationIndex={index} fieldErrors={errors}
+        onChange={fields => { setDrafts({ ...drafts, [target]: fields }); setDirty(true); setErrors({}); setMessage('') }}/>
+      <h3>正文备注</h3><MarkdownEditor value={body} onChange={text => { setBody(text); setDirty(true) }}/>
     </div>
-  )
-}
-
-function InboxFieldEditor({
-  field,
-  value,
-  onChange,
-}: {
-  field: FieldDefinition
-  value: string
-  onChange: (value: string) => void
-}) {
-  const label = `${field.label}${field.required ? ' *' : ''}`
-  if (field.options?.length) {
-    return (
-      <label style={{ display: 'grid', gap: 4 }}>
-        <span style={{ fontSize: 12, color: '#6f675b' }}>{label}</span>
-        <select value={value} onChange={(event) => onChange(event.target.value)}>
-          <option value="">未填写</option>
-          {field.options.map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-        </select>
-      </label>
-    )
-  }
-  if (field.type === 'long_text') {
-    return (
-      <label style={{ display: 'grid', gap: 4 }}>
-        <span style={{ fontSize: 12, color: '#6f675b' }}>{label}</span>
-        <textarea value={value} onChange={(event) => onChange(event.target.value)} rows={2} />
-      </label>
-    )
-  }
-  return (
-    <label style={{ display: 'grid', gap: 4 }}>
-      <span style={{ fontSize: 12, color: '#6f675b' }}>{label}</span>
-      <input
-        type={field.type === 'number' || field.type === 'money' ? 'number' : field.type === 'date' ? 'date' : 'text'}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </label>
-  )
+    <footer><span className="error" role="alert">{message}</span><button disabled={busy} onClick={cancel}>取消</button>
+      <button className="primary" disabled={busy} onClick={save}>{busy ? '正在归档…' : '确认建档'}</button></footer>
+  </dialog>
 }

@@ -57,6 +57,7 @@ export interface WorkspaceConfig {
 }
 
 export interface RecordSummary {
+  revision?: string
   id: string
   module: ModuleKey
   title: string
@@ -74,6 +75,7 @@ export interface WorkspaceDiagnostic {
 }
 
 export interface WorkspaceSnapshot {
+  trashId?: string
   workspacePath: string
   config: WorkspaceConfig
   records: RecordSummary[]
