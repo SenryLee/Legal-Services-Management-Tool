@@ -62,6 +62,11 @@ jobs:
         with:
           workspaces: src-tauri
 
+      # package-lock.json 由本地 npm 11.6.2 生成；钉住同一版本避免不同 npm 对
+      # 可选依赖树的解析差异导致 npm ci 报「out of sync」。
+      - name: Align npm version with lockfile
+        run: npm install -g npm@11.6.2
+
       - name: Install dependencies
         run: npm ci
 
