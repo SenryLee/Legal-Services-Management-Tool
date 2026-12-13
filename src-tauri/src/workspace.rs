@@ -369,10 +369,11 @@ pub fn relative_path(root: &Path, path: &Path) -> String {
     if let Some(key) = crate::projects::linked_key(root, path) {
         return key;
     }
+    // 记录键跨平台统一用 `/` 分隔。
     path.strip_prefix(root)
         .unwrap_or(path)
         .to_string_lossy()
-        .to_string()
+        .replace('\\', "/")
 }
 
 fn relative_segments(root: &Path, path: &Path) -> Vec<String> {
