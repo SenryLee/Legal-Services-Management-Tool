@@ -58,6 +58,7 @@ type TemplateSubView = 'list' | 'review'
 type DraftTurn = { role: 'user' | 'assistant'; content: string }
 
 interface Props {
+  initialRecordId?: string
   snapshot: WorkspaceSnapshot
   aiSettings: AISettings
   onConfigSaved: (config: WorkspaceConfig) => void
@@ -89,7 +90,7 @@ const stringifyCollected = (value: unknown): Record<string, string> => {
   )
 }
 
-export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, setStatus, onDirtyChange, onConfigureAi }: Props) {
+export default function DocumentDrafter({ initialRecordId = '', snapshot, aiSettings, onConfigSaved, setStatus, onDirtyChange, onConfigureAi }: Props) {
   const [mode, setMode] = useState<DraftMode>('template')
   const [templates, setTemplates] = useState<TemplateListItem[]>([])
   const [templateDir, setTemplateDir] = useState('')
@@ -118,7 +119,7 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
   const [editCategory, setEditCategory] = useState('')
   const [templateBase64, setTemplateBase64] = useState('')
   const [editingTemplateId, setEditingTemplateId] = useState('')
-  const [selectedRecordId, setSelectedRecordId] = useState('')
+  const [selectedRecordId, setSelectedRecordId] = useState(initialRecordId)
   const modeTabsRef = useRef<HTMLDivElement>(null)
   const modeLensRef = useSlidingLens(modeTabsRef, 'button[aria-pressed="true"]', [mode], 'horizontal')
 
@@ -166,15 +167,15 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
     setTemplateSaved(false)
   }
 
-  const autofillFromRecord = async (id: string) => {
-    if (!activeTemplateMeta) return
+  const autofillFromRecord = async (id: string, meta = activeTemplateMeta, switching = false) => {
+    if (!meta) return
     const record = snapshot.records.find((r) => r.id === id)
-    if (Object.keys(templateValues).length && !await confirmAction('更换关联记录会清除已填的变量，确认继续？')) return
+    if (!switching && Object.keys(templateValues).length && !await confirmAction('更换关联记录会清除已填的变量，确认继续？')) return
     const values: Record<string, string> = {}
     if (record) {
       const fields = snapshot.config.modules[record.module].fields
       const source: Record<string, unknown> = { title: record.title, date: record.date, ...record.fields }
-      for (const variable of activeTemplateMeta.variables) {
+      for (const variable of meta.variables) {
         const matches = fields.filter((field) => field.label === variable.label)
         const key = variable.placeholder in source
           ? variable.placeholder : matches.length === 1 ? matches[0].key : ''
@@ -192,9 +193,9 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
     return activeTemplateMeta.variables.filter((variable) => !templateValues[variable.placeholder]?.trim())
   }, [activeTemplateMeta, templateValues])
 
-  const selectTemplate = async (template: TemplateListItem) => {
-    if (template.id === activeTemplate?.id) return
-    if (templateDirty && !await confirmAction('切换模板将清除尚未保存的内容，确认继续？')) return
+  const selectTemplate = async (template: TemplateListItem, reload = false) => {
+    if (!reload && template.id === activeTemplate?.id) return
+    if (!reload && templateDirty && !await confirmAction('切换模板将清除尚未保存的内容，确认继续？')) return
     setLoading(true)
     setNotice('')
     try {
@@ -206,7 +207,7 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
       setActiveTemplateBase64(base64)
       setActiveTemplateMeta(metadata)
       setTemplateValues({})
-      setSelectedRecordId('')
+      if (selectedRecordId) await autofillFromRecord(selectedRecordId, metadata, true)
       setTemplateInput('')
       clearOutput()
       setMode('template')
@@ -398,7 +399,7 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
 
   const handleUpload = async () => {
     if (!aiReady) {
-      setNotice('请先在设置中配置 AI 服务，再上传文书转模板。')
+      onConfigureAi?.()
       return
     }
     try {
@@ -440,6 +441,16 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
       setTemplates(result.templates)
       setTemplateDir(result.templateDir)
       setNotice(syncNotice(result.added, result.updated, result.incompatible))
+      if (activeTemplate) {
+        const updated = result.templates.find(item => item.id === activeTemplate.id)
+        setActiveTemplate(null)
+        setActiveTemplateMeta(null)
+        setActiveTemplateBase64('')
+        setTemplateValues({})
+        setTemplateInput('')
+        clearOutput()
+        if (updated) await selectTemplate(updated, true)
+      }
     } catch (error) {
       setNotice(`模板导入失败：${friendlyError(error)}`)
     } finally {
@@ -463,12 +474,23 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
   }
 
   const handleScanTemplates = async () => {
+    if (activeTemplate && templateDirty && !await confirmAction('重新扫描将重新加载当前模板并清空未保存内容，确认继续？')) return
     setLoading(true)
     try {
       const result = await syncTemplates(snapshot.workspacePath)
       setTemplates(result.templates)
       setTemplateDir(result.templateDir)
       setNotice(syncNotice(result.added, result.updated, result.incompatible))
+      if (activeTemplate) {
+        const updated = result.templates.find(item => item.id === activeTemplate.id)
+        setActiveTemplate(null)
+        setActiveTemplateMeta(null)
+        setActiveTemplateBase64('')
+        setTemplateValues({})
+        setTemplateInput('')
+        clearOutput()
+        if (updated) await selectTemplate(updated, true)
+      }
     } catch (error) {
       setNotice(`模板扫描失败：${friendlyError(error)}`)
     } finally {
@@ -545,7 +567,7 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
         setActiveTemplateBase64('')
         setTemplateValues({})
         setTemplateInput('')
-        setSelectedRecordId('')
+        setSelectedRecordId(initialRecordId)
         clearOutput()
       }
       await refreshTemplates()
@@ -579,7 +601,7 @@ export default function DocumentDrafter({ snapshot, aiSettings, onConfigSaved, s
         {loading && <Loader2 className="spinning" size={16} />}
         {templateMode && !review && (
           <div className="drafter-actions">
-            <button disabled={loading || !aiReady} title={!aiReady ? '请先在设置中配置 AI 服务' : '从文书识别变量'} onClick={handleUpload}>
+            <button disabled={loading} title={!aiReady ? '配置 AI 服务' : '从文书识别变量'} onClick={handleUpload}>
               <WandSparkles size={15} />AI 转模板
             </button>
             <button className="primary" disabled={loading} onClick={handleImportTemplate}><Upload size={15} />导入模板</button>

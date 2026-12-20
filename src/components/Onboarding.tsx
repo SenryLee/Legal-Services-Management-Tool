@@ -1,3 +1,4 @@
+import { version } from '../../package.json'
 import { ArrowUpRight, ChevronRight, FolderOpen, FolderPlus, HardDrive, X } from 'lucide-react'
 import { isTauri } from '../storage'
 import { BrandLogo } from './BrandLogo'
@@ -82,7 +83,7 @@ export default function Onboarding({ children }: { children: React.ReactNode }) 
           <div className="welcome-orb welcome-orb-a" aria-hidden="true" />
           <div className="welcome-orb welcome-orb-b" aria-hidden="true" />
           <div className="welcome-top">
-            <span className="welcome-pill">法律人业务管理 · v0.4</span>
+            <span className="welcome-pill">法律人业务管理 · v{version}</span>
           </div>
           <div className="welcome-hero">
             <div className="welcome-mascot">

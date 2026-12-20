@@ -61,6 +61,8 @@ pub struct ProjectLink {
     pub name: String,
     #[serde(default)]
     pub added_at: String,
+    #[serde(default)]
+    pub record_id: Option<String>,
 }
 
 impl ProjectLink {
@@ -177,6 +179,7 @@ fn register(
         module: module.to_string(),
         name: folder_name(dir),
         added_at: now_iso(),
+        record_id: None,
     };
     registry.links.push(link.clone());
     Ok(link)
@@ -566,6 +569,63 @@ fn note_dirs_for(key: &str) -> Vec<String> {
         .collect()
 }
 
+fn check_archive(
+    folder: &Path,
+    module: &str,
+    index: &Index,
+    current: Option<&str>,
+) -> AppResult<Option<String>> {
+    let path = folder.join("index.md");
+    if path.is_symlink() {
+        return Err("项目档案不能是符号链接。".into());
+    }
+    if !path.try_exists().map_err(stringify)? {
+        return Ok(None);
+    }
+    let raw = fs::read_to_string(path).map_err(stringify)?;
+    let Some((header, _)) = split_frontmatter(&raw) else {
+        if raw.trim_start_matches('\u{feff}').lines().next() == Some("---") {
+            return Err("档案头未闭合，请先修复原件。".into());
+        }
+        return Ok(None);
+    };
+    let fields: Map<String, Value> = serde_yaml::from_str(header).map_err(stringify)?;
+    for key in ["id", "module", "title"] {
+        if fields
+            .get(key)
+            .is_some_and(|v| !v.is_string() && !v.is_null())
+        {
+            return Err(format!("档案字段 {key} 必须是文本。"));
+        }
+    }
+    if field_filled(&fields, "module") && fields["module"] != module {
+        return Err("原档案模块与所选项目类型不符。".into());
+    }
+    let id = fields
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|v| !v.trim().is_empty());
+    if let Some(id) = id {
+        if index
+            .records()
+            .any(|r| r.id == id && r.path.as_deref() != current)
+        {
+            return Err(format!("项目编号 {id} 已存在，未登记或改写档案。"));
+        }
+    }
+    Ok(id.map(str::to_owned))
+}
+
+fn remember_link(root: &Path, link_id: Option<&str>, record_id: &str) -> AppResult<()> {
+    if let Some(id) = link_id {
+        let mut registry = load(root)?;
+        let link = registry.find_mut(id).ok_or("找不到项目链接。")?;
+        link.record_id = Some(record_id.to_owned());
+        save(root, &registry)?;
+    }
+    Ok(())
+}
+
 /// 单个文件夹的建档主流程。
 fn add_one(
     root: &Path,
@@ -591,6 +651,19 @@ fn add_one(
             None,
         ));
     }
+    if folder.starts_with(root)
+        && info.standard_location
+        && !folder.starts_with(root.join("matters"))
+    {
+        return Err("客户或合同目录不能作为项目添加。".into());
+    }
+    let checked_id =
+        crate::record_index::with_index(root, |index| check_archive(folder, module, index, None))?;
+    if let Some(link) = registry.links.iter().find(|link| Some(&link.id) == info.existing_link.as_ref()) {
+        if link.module != module || (link.record_id.is_some() && link.record_id != checked_id) {
+            return Err("登记项目与当前档案不一致，请先在设置中重新定位原项目。".into());
+        }
+    }
     if info.index_state == "ready" {
         // 档案完整：登记后收进索引即可，不改文件。
         let link_id = if info.standard_location {
@@ -598,6 +671,7 @@ fn add_one(
         } else {
             let mut registry = registry;
             let link = register(root, &mut registry, folder, module)?;
+            registry.find_mut(&link.id).unwrap().record_id = checked_id;
             save(root, &registry)?;
             Some(link.id)
         };
@@ -609,6 +683,13 @@ fn add_one(
             let path = safe_join_relative(root, &key)?;
             let raw = fs::read_to_string(&path).map_err(stringify)?;
             let record = parse_record(root, &path, &raw, &key)?;
+            if index
+                .records()
+                .any(|r| r.id == record.id && r.path != record.path)
+                || record.module != module
+            {
+                return Err("项目档案已变化或编号重复。".into());
+            }
             Ok(index.apply(vec![record], vec![]))
         })?;
         return Ok((
@@ -638,6 +719,7 @@ fn add_one(
     if info.has_index {
         let (result, changes, entry) =
             adopt_index(root, folder, module, &name, link_id.as_deref())?;
+        remember_link(root, link_id.as_deref(), &entry.record_id)?;
         return Ok((result, changes, Some(entry)));
     }
     let mut fields = Map::new();
@@ -651,6 +733,7 @@ fn add_one(
         skeleton,
     )?;
     let record = &changes.upserted[0];
+    remember_link(root, link_id.as_deref(), &record.id)?;
     let path = record.path.clone().unwrap_or_default();
     let after = fs::read_to_string(safe_join_relative(root, &path)?).map_err(stringify)?;
     let entry = JournalEntry {
@@ -693,10 +776,8 @@ fn adopt_index(
         let raw = fs::read_to_string(&index_path).map_err(stringify)?;
         let (mut fields, body) = match split_frontmatter(&raw) {
             Some((frontmatter, body)) => {
-                let fields = serde_yaml::from_str::<Value>(frontmatter)
-                    .ok()
-                    .and_then(|value| value.as_object().cloned())
-                    .unwrap_or_default();
+                let fields: Map<String, Value> =
+                    serde_yaml::from_str(frontmatter).map_err(stringify)?;
                 (fields, body.trim().to_string())
             }
             // 没有 frontmatter 的文件：全部内容进正文，不丢一个字。
@@ -716,8 +797,15 @@ fn adopt_index(
         if fs::read_to_string(&index_path).map_err(stringify)? != raw {
             return Err("档案在处理期间被外部修改，未覆盖。".into());
         }
-        atomic_write(&index_path, &content)?;
         let record = parse_record(root, &index_path, &content, &key)?;
+        if index
+            .records()
+            .any(|r| r.id == record.id && r.path != record.path)
+            || record.module != module
+        {
+            return Err("项目档案已变化或编号重复。".into());
+        }
+        atomic_write(&index_path, &content)?;
         let entry = JournalEntry {
             record_id: record.id.clone(),
             before: Some(raw),
@@ -1021,21 +1109,24 @@ pub fn relocate_project_link(
             .records()
             .find(|record| record.path.as_deref() == Some(current_key.as_str()))
             .map(|record| record.id.clone());
-        let index_md = new_dir.join("index.md");
-        if let (Some(expected), true) = (&expected_id, index_md.is_file()) {
-            let raw = fs::read_to_string(&index_md).map_err(stringify)?;
-            let parsed = parse_record(&root, &index_md, &raw, &current_key)?;
-            if parsed.id != *expected {
-                return Err(format!(
-                    "新位置的档案编号是 {}，与当前项目（{}）不一致。",
-                    parsed.id, expected
-                ));
-            }
-        }
         validate_link_dir(&root, &new_dir)?;
-        let link = registry
-            .find_mut(&link_id)
-            .ok_or_else(|| format!("项目链接 {} 不存在。", link_id))?;
+        let link = registry.find_mut(&link_id).ok_or("项目链接不存在。")?;
+        let actual = check_archive(&new_dir, &link.module, index, Some(&current_key))?
+            .ok_or("请选择含完整 index.md 的项目原目录。")?;
+        if index_state(&new_dir.join("index.md")).1 != "ready" {
+            return Err("目标项目档案不完整。".into());
+        }
+        let expected = link
+            .record_id
+            .as_ref()
+            .or(expected_id.as_ref())
+            .ok_or("旧链接无原始编号，请核对原件后解除并重新添加。")?;
+        if actual != *expected {
+            return Err(format!(
+                "新位置的编号 {actual} 与原项目 {expected} 不一致。"
+            ));
+        }
+        link.record_id = Some(actual);
         link.dir = new_dir.to_string_lossy().to_string();
         link.name = folder_name(&new_dir);
         save(&root, &registry)?;

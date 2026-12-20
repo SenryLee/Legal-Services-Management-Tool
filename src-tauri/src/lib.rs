@@ -6,6 +6,7 @@ use tauri::Manager;
 
 mod ai;
 mod ai_agent;
+mod automations;
 mod attachments;
 mod config;
 mod demo;
@@ -400,8 +401,7 @@ fn generate_ledger_snapshot(
     let fields: Vec<&FieldDefinition> = module
         .fields
         .iter()
-        .filter(|field| field.ledger)
-        .take(10)
+        .filter(|field| field.ledger && !matches!(field.key.as_str(), "title" | "name"))
         .collect();
     let records: Vec<RecordSummary> = snapshot
         .records
@@ -426,7 +426,7 @@ fn generate_ledger_snapshot(
 
     md.push_str("| 编号 | 标题 |");
     for field in &fields {
-        md.push_str(&format!(" {} |", field.label));
+        md.push_str(&format!(" {} |", escape_table(&field.label)));
     }
     md.push('\n');
 
@@ -496,9 +496,14 @@ fn default_workspace_root() -> String {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            automations::start(app.handle().clone());
+            Ok(())
+        })
         .manage(ai_agent::AgentSessions::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            automations::automation,
             create_workspace,
             open_workspace,
             refresh_workspace,
@@ -523,6 +528,7 @@ pub fn run() {
             save_app_state,
             ai::load_ai_settings,
             ai::save_ai_settings,
+            ai::ai_key_status,
             ai::ai_default_system_prompt,
             ai::ai_chat,
             ai::ai_test,
@@ -587,6 +593,7 @@ pub fn run() {
             ai_agent::agent_session_send,
             ai_agent::agent_session_confirm,
             ai_agent::agent_session_end,
+            records::undo_assistant,
             projects::create_project_folder,
             projects::remove_project_link,
             projects::relocate_project_link,

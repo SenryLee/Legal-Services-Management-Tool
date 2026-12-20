@@ -581,3 +581,185 @@ fn misplaced_business_markdown_is_reported_without_importing_attachments() {
     assert_eq!(snapshot.diagnostics[0].path.as_deref(), Some("旧版票据.md"));
     assert_eq!(fs::read_to_string(root.join("旧版票据.md")).unwrap(), raw);
 }
+
+#[test]
+fn contract_deletion_requires_resolving_invoice_links() {
+    let v = Vault::new();
+    let c = v
+        .create("service_contract", json!({"title":"委托"}), "")
+        .upserted
+        .remove(0);
+    let invoice = v
+        .create("invoice", json!({"title":"一期","contract_id":c.id}), "")
+        .upserted
+        .remove(0);
+    let delete = || records::delete(&v.0, c.path.as_deref().unwrap(), c.revision.as_deref());
+    let warning = delete().unwrap_err();
+    assert!(warning.contains("一期") && warning.contains(&invoice.id));
+    let other = v
+        .create("service_contract", json!({"title":"委托"}), "")
+        .upserted
+        .remove(0);
+    records::delete(
+        &v.0,
+        other.path.as_deref().unwrap(),
+        other.revision.as_deref(),
+    )
+    .unwrap();
+    v.edit(&invoice, "contract_id", "", "").unwrap();
+    delete().unwrap();
+    assert!(record_by_id(&v.0, &invoice.id).is_ok());
+}
+
+#[test]
+fn ledger_keeps_enabled_late_fields_without_duplicate_titles() {
+    let v = Vault::new();
+    let mut config = load_snapshot(&v.0).unwrap().config;
+    let fields = &mut config.modules.get_mut("litigation").unwrap().fields;
+    let mut extra = fields[0].clone();
+    extra.key = "custom".into();
+    extra.label = "末列".into();
+    extra.required = false;
+    extra.ledger = true;
+    fields.push(extra);
+    save_config(v.0.display().to_string(), config).unwrap();
+    let r = v.create("litigation",json!({"title":"诉讼样本","opened_at":"2027-01-02","limitation_deadline":"2027-01-15","custom":"自定义值"}),"").upserted.remove(0);
+    let md = fs::read_to_string(
+        generate_ledger_snapshot(v.0.display().to_string(), "2027-01".into(), r.module).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(md.matches("诉讼样本").count(), 1);
+    assert!(md.contains("2027-01-15") && md.contains("自定义值") && md.contains("末列"));
+}
+
+#[test]
+fn organizer_respects_module_managed_files_and_stale_plans() {
+    let v = Vault::new();
+    let ws = v.0.display().to_string();
+    let n = v
+        .create("non_litigation", json!({"title":"非诉"}), "")
+        .upserted
+        .remove(0);
+    assert!(litigation_organizer::scan_litigation_case(ws.clone(), n.path.unwrap()).is_err());
+    let p = v
+        .create("litigation", json!({"title":"诉讼"}), "")
+        .upserted
+        .remove(0)
+        .path
+        .unwrap();
+    let dir = v.0.join(&p).parent().unwrap().to_owned();
+    for folder in ["notes", "attachments", "drafts", "events"] {
+        fs::create_dir_all(dir.join(folder)).unwrap();
+        fs::write(dir.join(folder).join("证据.txt"), "原件").unwrap();
+    }
+    let mut files = Vec::new();
+    for i in 0..2 {
+        let file = format!("{}{}.txt", "长名称".repeat(16), i);
+        fs::write(dir.join(&file), "初稿").unwrap();
+        files.push(file);
+    }
+    let scan = serde_json::to_value(
+        litigation_organizer::scan_litigation_case(ws.clone(), p.clone()).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(scan["pendingFiles"].as_array().unwrap().len(), 2);
+    let plan = serde_json::to_value(
+        litigation_organizer::propose_litigation_case_plan(
+            ws.clone(),
+            p.clone(),
+            files.clone(),
+            false,
+            Default::default(),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let actions = plan["actions"].as_array().unwrap();
+    let ids: std::collections::HashSet<_> =
+        actions.iter().map(|a| a["id"].as_str().unwrap()).collect();
+    assert_eq!(ids.len(), actions.len());
+    fs::write(dir.join(&files[0]), "更新").unwrap();
+    assert!(litigation_organizer::execute_litigation_case_actions(
+        ws.clone(),
+        p.clone(),
+        serde_json::from_value(plan["actions"].clone()).unwrap()
+    )
+    .is_err());
+    assert!(files.iter().all(|f| dir.join(f).is_file()));
+    let selected: Vec<_> = actions
+        .iter()
+        .filter(|action| action["id"].as_str().unwrap().ends_with(&files[1]))
+        .cloned()
+        .collect();
+    let execution = litigation_organizer::execute_litigation_case_actions(
+        ws,
+        p,
+        serde_json::from_value(json!(selected)).unwrap(),
+    )
+    .unwrap();
+    let result = serde_json::to_value(execution).unwrap();
+    assert!(
+        result["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["ok"] == true),
+        "{result}"
+    );
+    assert!(dir.join(&files[0]).exists() && !dir.join(&files[1]).exists());
+    load_snapshot(&v.0).unwrap();
+    for folder in ["notes", "attachments", "drafts", "events"] {
+        assert_eq!(
+            fs::read_to_string(dir.join(folder).join("证据.txt")).unwrap(),
+            "原件"
+        );
+    }
+}
+
+#[test]
+fn cancelled_hearing_is_history_until_rescheduled() {
+    let vault = Vault::new();
+    let initial = vault.create(
+        "litigation",
+        json!({"title":"排期","hearing_status":"取消","hearing_date":"2026-05-01"}),
+        "",
+    );
+    let event = &initial.upserted[1];
+    assert_eq!(event.fields["status"], "已取消");
+    let result = vault
+        .edit(&initial.upserted[0], "hearing_status", "已排期未开庭", "")
+        .unwrap();
+    assert_eq!(result.upserted[1].id, event.id);
+    assert_eq!(result.upserted[1].fields["status"], "待处理");
+    assert_eq!(load_snapshot(&vault.0).unwrap().records.len(), 2);
+}
+
+#[test]
+fn non_litigation_stats_migrate_once_preserving_custom_fields_and_values() {
+    let v = Vault::new();
+    let mut config = load_snapshot(&v.0).unwrap().config;
+    let fields = &mut config.modules.get_mut("non_litigation").unwrap().fields;
+    fields.retain(|f| f.key != "word_count");
+    let page = fields.iter_mut().find(|f| f.key == "page_count").unwrap();
+    page.label = "自定义页数".into();
+    page.ledger = false;
+    save_config(v.0.display().to_string(), config).unwrap();
+    let config = load_snapshot(&v.0).unwrap().config;
+    let fields = &config.modules["non_litigation"].fields;
+    assert_eq!(fields.iter().filter(|f| f.key == "word_count").count(), 1);
+    assert!(fields
+        .iter()
+        .any(|f| f.key == "page_count" && f.label == "自定义页数" && !f.ledger));
+    let item = v
+        .create(
+            "non_litigation",
+            json!({"title":"文书","page_count":3,"word_count":901}),
+            "",
+        )
+        .upserted
+        .remove(0);
+    v.edit(&item, "word_count", "950", "").unwrap();
+    let records = load_snapshot(&v.0).unwrap().records;
+    assert_eq!(records[0].fields["word_count"], "950");
+    assert_eq!(records[0].fields["page_count"], 3);
+}

@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import '../../ledger.css'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { CalendarDays, Loader2, Plus, Save, X } from 'lucide-react'
 import type { RecordSummary, WorkspaceSnapshot } from '../../domain'
 import { collectSchedules } from '../../shared/calendar'
 import { todayIso } from '../../shared/constants'
-import { formatDateLabel, friendlyError } from '../../shared/utils'
-import { createRecord, getRecordDetail, updateRecord } from '../../storage/records'
+import { confirmAction, formatDateLabel, friendlyError } from '../../shared/utils'
+import { createRecord, deleteRecord, getRecordDetail, updateRecord } from '../../storage/records'
 import { buildRelationIndex, prepareRecord, type RelationTarget } from '../../shared/relations'
 import DynamicForm from '../DynamicForm'
 import CalendarMonthView from '../CalendarMonthView'
 
-export default function AgendaPage({ snapshot, month, setMonth, onOpen, onOpenReference, setStatus, onSnapshot }: {
+export default function AgendaPage({ intent, onDirtyChange, snapshot, month, setMonth, onOpen, onOpenReference, setStatus, onSnapshot }: {
+  intent?: { action: 'create' | 'edit'; id?: string }
+  onDirtyChange: (dirty: boolean) => void
   snapshot: WorkspaceSnapshot
   month: string
   setMonth: (month: string) => void
@@ -27,14 +30,34 @@ export default function AgendaPage({ snapshot, month, setMonth, onOpen, onOpenRe
   const list = overdue ? late : items.filter(item => !item.date || item.date >= today)
   const events = records.filter(record => record.module === 'calendar_event')
 
-  const openEvent = async (event: RecordSummary) => {
-    const sourceId = String(event.fields.source_record_id ?? '')
-    const source = sourceId
-      ? records.find(record => record.id === sourceId && (record.module === 'litigation' || record.module === 'non_litigation'))
-      : undefined
-    if (source) onOpen(source)
-    else setEditor(await getRecordDetail(snapshot.workspacePath, event).catch(() => event))
+  const request = useRef(0)
+  const openEvent = async (event: RecordSummary | 'new') => {
+    const current = ++request.current
+    if (event === 'new') return setEditor('new')
+    if (event.module !== 'calendar_event') return onOpen(event)
+    try {
+      const detail = await getRecordDetail(snapshot.workspacePath, event)
+      if (current !== request.current) return
+      if (detail.module !== 'calendar_event' || detail.id !== event.id || !detail.path) {
+        throw new Error('日程档案已变化，请重读工作区。')
+      }
+      setEditor(detail)
+    } catch (error) {
+      if (current === request.current) setStatus(friendlyError(error))
+    }
   }
+  const handleIntent = useEffectEvent(() => {
+    if (!intent) return
+    if (intent.action === 'create') return void openEvent('new')
+    const matches = events.filter(event => event.id === intent.id)
+    if (matches.length === 1) void openEvent(matches[0])
+    else setStatus('无法确定唯一日程，请重读工作区。')
+  })
+  useEffect(() => {
+    handleIntent()
+    const invalidate = () => { request.current++ }
+    return invalidate
+  }, [intent])
 
   return <div className="agenda-page">
     <section className="agenda overview-card">
@@ -44,27 +67,26 @@ export default function AgendaPage({ snapshot, month, setMonth, onOpen, onOpenRe
           <button type="button" className={!overdue ? 'chosen' : ''} onClick={() => setOverdue(false)}>近期</button>
           <button type="button" className={overdue ? 'chosen' : ''} onClick={() => setOverdue(true)}>逾期 <span>{late.length}</span></button>
         </div>
-        <button type="button" className="primary" onClick={() => setEditor('new')}><Plus size={15} />新建日程</button>
+        <button type="button" className="primary" onClick={() => void openEvent('new')}><Plus size={15} />新建日程</button>
       </div>
       {!list.length && <div className="empty-state"><CalendarDays size={26} />
         {overdue ? '没有逾期日程' : '暂时没有近期日程'}
       </div>}
-      {list.slice(0, 12).map(item =>
+      {list.map(item =>
         <button key={item.key} className="agenda-row" onClick={() => void openEvent(item.record)}>
           <time>{item.date ? item.date.slice(5).replace('-', '/') : '待定'}<small>{item.time || '全天'}</small></time>
           <span className="activity-type" data-type={item.type}>{item.type}</span>
           <span className="agenda-name">{item.title}</span>
           <span className={item.date && item.date < today ? 'late' : 'muted'}>{formatDateLabel(item.date)}</span>
         </button>)}
-      {list.length > 12 && <p className="muted agenda-more">仅显示前 12 项，共 {list.length} 项。</p>}
     </section>
 
-    <section className="agenda-calendar overview-card">
-      <CalendarMonthView records={events} month={month} setMonth={setMonth} onEdit={record => void openEvent(record)} />
+    <section className="agenda-calendar ledger">
+      <CalendarMonthView records={events} month={month || today.slice(0, 7)} setMonth={setMonth} onEdit={record => void openEvent(record)} />
     </section>
 
     {editor && (
-      <EventEditor key={editor === 'new' ? 'new' : editor.id}
+      <EventEditor onDirtyChange={onDirtyChange} key={editor === 'new' ? 'new' : editor.id}
         snapshot={snapshot} record={editor === 'new' ? null : editor}
         records={records} onOpenReference={onOpenReference}
         onClose={() => setEditor(null)} onSnapshot={onSnapshot} setStatus={setStatus} />
@@ -72,8 +94,9 @@ export default function AgendaPage({ snapshot, month, setMonth, onOpen, onOpenRe
   </div>
 }
 
-function EventEditor({ snapshot, record, records, onClose, onSnapshot, setStatus, onOpenReference }: {
+function EventEditor({ onDirtyChange, snapshot, record, records, onClose, onSnapshot, setStatus, onOpenReference }: {
   snapshot: WorkspaceSnapshot
+  onDirtyChange: (dirty: boolean) => void
   record: RecordSummary | null
   records: RecordSummary[]
   onClose: () => void
@@ -92,6 +115,11 @@ function EventEditor({ snapshot, record, records, onClose, onSnapshot, setStatus
     status: '待处理',
     ...(record?.module === 'calendar_event' ? record.fields : {}),
   })
+  const [dirty, setDirty] = useState(false)
+  useEffect(() => {
+    onDirtyChange(dirty)
+    return () => onDirtyChange(false)
+  }, [dirty, onDirtyChange])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -101,6 +129,22 @@ function EventEditor({ snapshot, record, records, onClose, onSnapshot, setStatus
     element.querySelector<HTMLInputElement>('.dynamic-form input')?.focus()
     return () => element.close()
   }, [])
+
+  const cancel = async () => {
+    if (!saving && (!dirty || await confirmAction('放弃未保存的日程修改？'))) onClose()
+  }
+  const remove = async () => {
+    if (!record?.path || record.fields.source_record_id || saving) return
+    if (!await confirmAction('将该日程移入回收站？可在设置中恢复。')) return
+    setSaving(true)
+    try {
+      onSnapshot(await deleteRecord(snapshot, record.path, record.revision))
+      setStatus('日程已移入回收站。')
+      onClose()
+    } catch (error) {
+      setError(friendlyError(error))
+    } finally { setSaving(false) }
+  }
 
   const save = async () => {
     if (saving) return
@@ -123,16 +167,17 @@ function EventEditor({ snapshot, record, records, onClose, onSnapshot, setStatus
     }
   }
 
-  return <dialog className="app-dialog event-editor" ref={dialog} aria-label={record ? '编辑日程' : '新建日程'}>
+  return <dialog className="app-dialog event-editor" ref={dialog} onCancel={event => { event.preventDefault(); void cancel() }} aria-label={record ? '编辑日程' : '新建日程'}>
     <div className="dialog-head">
       <h2>{record ? '编辑日程' : '新建日程'}</h2>
-      <button type="button" aria-label="取消" className="ghost icon-ctl-sm" disabled={saving} onClick={onClose}><X size={16} /></button>
+      <button type="button" aria-label="取消" className="ghost icon-ctl-sm" disabled={saving} onClick={cancel}><X size={16} /></button>
     </div>
-    <DynamicForm fields={definition.fields} value={form} onChange={next => { setForm(next); setError('') }}
+    <DynamicForm fields={definition.fields} value={form} onChange={next => { setDirty(true); setForm(next); setError('') }}
       moduleKey="calendar_event" relationIndex={relationIndex} onOpenReference={onOpenReference} fieldErrors={{}} />
     {error && <p className="np-error" role="alert">{error}</p>}
     <div className="dlg-foot">
-      <button type="button" disabled={saving} onClick={onClose}>取消</button>
+      {record && !record.fields.source_record_id && <button type="button" disabled={saving} onClick={remove}>删除日程</button>}
+      <button type="button" disabled={saving} onClick={cancel}>取消</button>
       <button type="button" className="primary" disabled={saving} onClick={save}>
         {saving ? <Loader2 className="spinning" size={15} /> : <Save size={15} />}
         {record ? '保存修改' : '保存日程'}

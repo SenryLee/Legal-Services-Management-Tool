@@ -329,7 +329,7 @@ export default function ModulePanel(props: Props) {
                       <div>
                         <button title="修改记录" disabled={busy || !record.path} onClick={() => edit(record)}><Pencil size={15} /></button>
                         <button title="附件" disabled={!record.path} onClick={() => setAttachmentRecord(record)}><Paperclip size={15} /></button>
-                        {isCase && <button title="案件文件整理" disabled={!record.path} onClick={() => setOrganizerRecord(record)}><FolderKanban size={15} /></button>}
+                        {moduleKey === 'litigation' && <button title="案件文件整理" disabled={!record.path} onClick={() => setOrganizerRecord(record)}><FolderKanban size={15} /></button>}
                         <button className="danger" title="删除记录" disabled={busy || !record.path} onClick={() => handleDelete(record)}><Trash2 size={15} /></button>
                       </div>
                     </td>

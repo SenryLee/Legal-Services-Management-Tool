@@ -69,18 +69,13 @@ pub struct ArchiveExecuteResult {
 
 /// Execute a single tool call and return the result.
 fn execute_tool(tool_call: &ToolCall, workspace_root: &str) -> Result<ToolResult, String> {
-    execute_tool_impl(tool_call, workspace_root, false)
-}
-
-/// 确认后的执行：提案类工具真正落盘。
-fn execute_tool_apply(tool_call: &ToolCall, workspace_root: &str) -> Result<ToolResult, String> {
-    execute_tool_impl(tool_call, workspace_root, true)
+    execute_tool_impl(tool_call, workspace_root, None)
 }
 
 fn execute_tool_impl(
     tool_call: &ToolCall,
     workspace_root: &str,
-    apply: bool,
+    apply: Option<(&str, &str)>,
 ) -> Result<ToolResult, String> {
     let root = Path::new(workspace_root);
     let result = match tool_call.name.as_str() {
@@ -217,7 +212,7 @@ fn propose_changes(
     record_id: &str,
     changes: &[serde_json::Value],
     body_append: &str,
-    apply: bool,
+    apply: Option<(&str, &str)>,
 ) -> Result<String, String> {
     if changes.is_empty() && body_append.trim().is_empty() {
         return Err("提案里没有任何改动。".into());
@@ -239,10 +234,14 @@ fn propose_changes(
                 key
             ));
         }
+        if key.trim().is_empty() {
+            return Err("修改字段名不能为空。".into());
+        }
         let value = change
             .get("value")
+            .filter(|v| v.is_string() || v.is_boolean() || v.is_number())
             .cloned()
-            .unwrap_or(serde_json::Value::String(String::new()));
+            .ok_or("修改内容缺失或格式不正确。")?;
         let old = fields
             .get(key)
             .map(crate::workspace::value_to_string)
@@ -256,7 +255,7 @@ fn propose_changes(
             "reason": change.get("reason").and_then(|v| v.as_str()).unwrap_or(""),
         }));
     }
-    if !apply {
+    let Some((revision, token)) = apply else {
         return Ok(serde_json::to_string(&serde_json::json!({
             "status": "proposed",
             "record_id": record_id,
@@ -266,6 +265,12 @@ fn propose_changes(
             "note": "已生成提案，等待用户确认后写入。"
         }))
         .unwrap_or_default());
+    };
+    if record.revision.as_deref() != Some(revision) {
+        return Err("提案生成后档案已改变，请重读并重新提案。".into());
+    }
+    if record.module == "client" && fields.get("name") != record.fields.get("name") {
+        fields.remove("title");
     }
     let mut body = record.body.clone().unwrap_or_default();
     if !body_append.trim().is_empty() {
@@ -278,18 +283,15 @@ fn propose_changes(
             body_append.trim()
         ));
     }
-    crate::records::update(
+    crate::records::update_with_undo(
         root,
         record.path.as_deref().ok_or("记录缺少路径。")?,
         &record.module,
         fields,
         body,
-        record.revision.as_deref(),
+        Some(revision),
+        Some(token),
     )?;
-    crate::record_index::with_index(root, |index| {
-        index.require_snapshot = true;
-        Ok(())
-    })?;
     let applied: Vec<String> = summary
         .iter()
         .map(|item| {
@@ -517,50 +519,10 @@ async fn run_agent_loop(
         .await
         .map_err(|e| format!("AI 调用失败: {}", e))?;
 
-        // Check finish reason
-        match result.finish_reason.as_str() {
-            "stop" => {
-                return Ok(AgentRunResult {
-                    content: result.content,
-                    tool_calls: all_tool_calls,
-                    status: "completed".into(),
-                    confirmation_required: false,
-                    pending_actions: vec![],
-                    step_count,
-                    agent_state: AgentState {
-                        messages: conv_messages,
-                        workspace_root,
-                        tools,
-                        step_count,
-                        max_steps,
-                        require_confirmation,
-                        pending_actions: vec![],
-                    },
-                });
-            }
-            "length" => {
-                return Ok(AgentRunResult {
-                    content: result.content,
-                    tool_calls: all_tool_calls,
-                    status: "completed".into(),
-                    confirmation_required: false,
-                    pending_actions: vec![],
-                    step_count,
-                    agent_state: AgentState {
-                        messages: conv_messages,
-                        workspace_root,
-                        tools,
-                        step_count,
-                        max_steps,
-                        require_confirmation,
-                        pending_actions: vec![],
-                    },
-                });
-            }
-            _ => {}
-        }
-
         if result.tool_calls.is_empty() {
+            if let Some(text) = &result.content {
+                conv_messages.push(serde_json::json!({"role":"assistant","content":text}));
+            }
             // No tool calls — text response is the final answer
             return Ok(AgentRunResult {
                 content: result.content,
@@ -581,6 +543,13 @@ async fn run_agent_loop(
             });
         }
 
+        if let Some(unknown) = result
+            .tool_calls
+            .iter()
+            .find(|tc| !tools.iter().any(|tool| tool.name == tc.name))
+        {
+            return Err(format!("拒绝未声明的工具：{}", unknown.name));
+        }
         // Check for dangerous tools requiring confirmation
         let policy = crate::workspace::read_or_create_config(Path::new(&workspace_root))?.ai_policy;
         let has_dangerous = result.tool_calls.iter().any(|tc| {
@@ -1092,6 +1061,7 @@ pub struct AgentSessions {
 
 #[derive(Clone)]
 struct SessionData {
+    batch: String,
     messages: Vec<serde_json::Value>,
     workspace_root: String,
     tools: Vec<ToolDefinition>,
@@ -1135,8 +1105,14 @@ fn take_session(sessions: &AgentSessions, session_id: &str) -> Result<SessionDat
         .ok_or_else(|| "会话不存在或已结束，请重新开始对话。".to_string())
 }
 
-fn put_session(sessions: &AgentSessions, session_id: &str, state: AgentState) -> Result<(), String> {
+fn put_session(
+    sessions: &AgentSessions,
+    session_id: &str,
+    state: AgentState,
+) -> Result<String, String> {
+    let batch = new_session_id();
     let data = SessionData {
+        batch: batch.clone(),
         messages: state.messages,
         workspace_root: state.workspace_root,
         tools: state.tools,
@@ -1145,12 +1121,9 @@ fn put_session(sessions: &AgentSessions, session_id: &str, state: AgentState) ->
         require_confirmation: state.require_confirmation,
         pending_actions: state.pending_actions,
     };
-    sessions
-        .inner
-        .lock()
-        .map_err(crate::workspace::stringify)?
-        .insert(session_id.to_string(), data);
-    Ok(())
+    let mut sessions = sessions.inner.lock().map_err(crate::workspace::stringify)?;
+    *sessions.get_mut(session_id).ok_or("会话已结束。")? = data;
+    Ok(batch)
 }
 
 /// 开始一个会话：后端组装系统提示（含已启用技能与项目上下文）和工具清单。
@@ -1167,7 +1140,7 @@ pub fn agent_session_start(
     }
     let prompt =
         crate::skills::compose_system_prompt(&root, project_path.as_deref(), &selected_skills)?;
-    let skills_loaded = crate::skills::enabled_skill_ids(&root, true, &selected_skills);
+    let skills_loaded = crate::skills::enabled_skill_ids(&root, false, &selected_skills);
     let session_id = new_session_id();
     state
         .inner
@@ -1176,6 +1149,7 @@ pub fn agent_session_start(
         .insert(
             session_id.clone(),
             SessionData {
+                batch: String::new(),
                 messages: vec![serde_json::json!({
                     "role": "system",
                     "content": prompt,
@@ -1201,67 +1175,126 @@ pub async fn agent_session_send(
     content: String,
     app_handle: tauri::AppHandle,
     state: tauri::State<'_, AgentSessions>,
-) -> Result<AgentRunResult, String> {
+) -> Result<serde_json::Value, String> {
     let settings = ai::request_settings(&app_handle)?;
     let session = take_session(&state, &session_id)?;
     let root = Path::new(&session.workspace_root).to_path_buf();
     if !crate::workspace::is_initialized_workspace(&root) {
         return Err("工作区已移动或关闭，请重新开始对话。".into());
     }
+    if !session.pending_actions.is_empty() {
+        return Err("请先处理当前提案。".into());
+    }
     let mut messages = session.messages;
-    messages.push(serde_json::json!({
-        "role": "user",
-        "content": content,
-    }));
-    let result = run_agent_loop(
-        settings,
-        messages,
-        session.tools.clone(),
-        session.workspace_root.clone(),
-        session.step_count,
-        session.max_steps,
-        session.require_confirmation,
-    )
-    .await?;
-    put_session(&state, &session_id, result.agent_state.clone())?;
-    Ok(result)
-}
-
-/// 确认或拒绝待确认的提案，然后继续助手循环。
-#[tauri::command]
-pub async fn agent_session_confirm(
-    session_id: String,
-    confirmed: bool,
-    app_handle: tauri::AppHandle,
-    state: tauri::State<'_, AgentSessions>,
-) -> Result<AgentRunResult, String> {
-    let settings = ai::request_settings(&app_handle)?;
-    let session = take_session(&state, &session_id)?;
-    let mut messages = session.messages;
-    if confirmed {
-        for tc in &session.pending_actions {
-            let result = execute_tool_apply(tc, &session.workspace_root)?;
-            messages.push(build_assistant_tool_message(std::slice::from_ref(tc), None));
-            messages.push(build_tool_result_message(&result));
-        }
-    } else {
-        messages.push(serde_json::json!({
-            "role": "user",
-            "content": "用户拒绝了这次修改提案。请说明你接下来打算怎么做，或请用户补充信息。",
-        }));
+    if !content.is_empty() {
+        messages.push(serde_json::json!({"role":"user","content":content}));
     }
     let result = run_agent_loop(
         settings,
         messages,
         session.tools.clone(),
         session.workspace_root.clone(),
-        session.step_count + 1,
+        if content.is_empty() {
+            session.step_count
+        } else {
+            0
+        },
         session.max_steps,
         session.require_confirmation,
     )
     .await?;
-    put_session(&state, &session_id, result.agent_state.clone())?;
-    Ok(result)
+    let batch = put_session(&state, &session_id, result.agent_state)?;
+    Ok(
+        serde_json::json!({"batch":batch,"content":result.content,"pendingActions":result.pending_actions}),
+    )
+}
+
+#[derive(serde::Deserialize)]
+pub struct Approval {
+    index: usize,
+    revision: Option<String>,
+}
+
+#[derive(serde::Serialize)]
+pub struct Outcome {
+    message: String,
+    written: bool,
+    undo: Option<String>,
+}
+
+// 先消费本批确认，再执行本地动作。后续模型请求仅继续对话，不能重放已执行的写入。
+fn apply_batch(
+    session: &mut SessionData,
+    batch: &str,
+    approved: &[Approval],
+) -> Result<Vec<Outcome>, String> {
+    if batch != session.batch || session.pending_actions.is_empty() {
+        return Err("这批提案已处理或已失效。".into());
+    }
+    if !crate::workspace::is_initialized_workspace(Path::new(&session.workspace_root)) {
+        return Err("工作区路径已失效。".into());
+    }
+    let actions = std::mem::take(&mut session.pending_actions);
+    session
+        .messages
+        .push(build_assistant_tool_message(&actions, None));
+    let mut outcomes = Vec::new();
+    for (i, call) in actions.iter().enumerate() {
+        let token = new_session_id();
+        let write = call.name == "propose_record_changes";
+        let result = match approved.iter().find(|a| a.index == i) {
+            None => Err("用户未批准，已跳过。".into()),
+            Some(a) if write => match &a.revision {
+                Some(rev) => execute_tool_impl(call, &session.workspace_root, Some((rev, &token))),
+                None => Err("记录版本缺失，请刷新。".into()),
+            },
+            Some(_)
+                if matches!(
+                    call.name.as_str(),
+                    "list_dir"
+                        | "stat_file"
+                        | "read_document"
+                        | "get_case_context"
+                        | "search_records"
+                ) =>
+            {
+                execute_tool(call, &session.workspace_root)
+            }
+            _ => Err("操作不在可确认范围内。".into()),
+        }
+        .unwrap_or_else(|error| ToolResult {
+            tool_call_id: call.id.clone(),
+            content: String::new(),
+            error: Some(error),
+        });
+        session.messages.push(build_tool_result_message(&result));
+        let written = write && result.error.is_none();
+        let label = call.arguments["record_id"].as_str().unwrap_or(&call.name);
+        let message = match result.error {
+            Some(error) => format!("{}：{}", label, error),
+            None if write => result.content,
+            None => format!("{} 已读取。", label),
+        };
+        outcomes.push(Outcome {
+            message,
+            written,
+            undo: written.then_some(token),
+        });
+    }
+    session.step_count += 1;
+    Ok(outcomes)
+}
+
+#[tauri::command]
+pub fn agent_session_confirm(
+    session_id: String,
+    batch: String,
+    approved: Vec<Approval>,
+    state: tauri::State<AgentSessions>,
+) -> Result<Vec<Outcome>, String> {
+    let mut sessions = state.inner.lock().map_err(crate::workspace::stringify)?;
+    let session = sessions.get_mut(&session_id).ok_or("会话已结束。")?;
+    apply_batch(session, &batch, &approved)
 }
 
 #[tauri::command]
@@ -1275,4 +1308,91 @@ pub fn agent_session_end(
         .map_err(crate::workspace::stringify)?
         .remove(&session_id);
     Ok(())
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+    use crate::{record_tests::Vault, records, workspace::record_by_id};
+    use serde_json::json;
+
+    #[test]
+    fn approvals_are_selective_versioned_single_use_and_reversible() {
+        let vault = Vault::new();
+        let root = &vault.0;
+        let create = || {
+            records::create(
+                root,
+                "litigation",
+                json!({"title":"同名案件"}).as_object().unwrap().clone(),
+                "原文".into(),
+            )
+            .unwrap()
+            .upserted
+            .remove(0)
+        };
+        let a = create();
+        let b = create();
+        let proposal = |id: &str, date: &str| ToolCall {
+            id: id.into(),
+            name: "propose_record_changes".into(),
+            arguments: json!({"record_id":id, "body_append":"追加一次",
+                "field_changes":[{"field_key":"hearing_date","value":date}]}),
+        };
+        let mut session = SessionData {
+            batch: "round".into(),
+            messages: vec![],
+            workspace_root: root.to_string_lossy().into(),
+            tools: vec![],
+            step_count: 0,
+            max_steps: 20,
+            require_confirmation: true,
+            pending_actions: vec![proposal(&a.id, "2026-03-01"), proposal(&b.id, "2026-03-02")],
+        };
+        let approve = || Approval {
+            index: 0,
+            revision: a.revision.clone(),
+        };
+        assert!(apply_batch(&mut session, "expired", &[approve()]).is_err());
+        let result = apply_batch(&mut session, "round", &[approve()]).unwrap();
+        assert!(result[0].written, "{}", result[0].message);
+        assert!(!result[1].written);
+        assert!(apply_batch(&mut session, "round", &[approve()]).is_err());
+        let updated = record_by_id(root, &a.id).unwrap();
+        assert_eq!(updated.body.unwrap().matches("追加一次").count(), 1);
+        assert_eq!(record_by_id(root, &b.id).unwrap().revision, b.revision);
+        session.pending_actions = vec![proposal(&a.id, "2026-03-03")];
+        assert!(!apply_batch(&mut session, "round", &[approve()]).unwrap()[0].written);
+        let undo = result[0].undo.clone().unwrap();
+        let restored =
+            records::undo_assistant(session.workspace_root.clone(), undo.clone()).unwrap();
+        assert_eq!(restored.removed.len(), 1);
+        assert_eq!(record_by_id(root, &a.id).unwrap().revision, a.revision);
+        assert!(records::undo_assistant(session.workspace_root.clone(), undo).is_err());
+        session.pending_actions = vec![proposal(&a.id, "2026-02-31")];
+        let failed = apply_batch(&mut session, "round", &[approve()]).unwrap();
+        assert!(!failed[0].written && failed[0].undo.is_none());
+        assert_eq!(record_by_id(root, &a.id).unwrap().revision, a.revision);
+        session.pending_actions = vec![proposal(&a.id, "2026-03-03")];
+        let success = apply_batch(&mut session, "round", &[approve()]).unwrap();
+        let fresh = record_by_id(root, &a.id).unwrap();
+        records::update(
+            root,
+            fresh.path.as_deref().unwrap(),
+            "litigation",
+            fresh.fields,
+            "后续编辑".into(),
+            fresh.revision.as_deref(),
+        )
+        .unwrap();
+        assert!(
+            records::undo_assistant(session.workspace_root, success[0].undo.clone().unwrap())
+                .is_err()
+        );
+        assert!(record_by_id(root, &a.id)
+            .unwrap()
+            .body
+            .unwrap()
+            .contains("后续编辑"));
+    }
 }

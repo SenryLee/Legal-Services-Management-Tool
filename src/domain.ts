@@ -134,7 +134,7 @@ export const PROVIDER_PRESETS: Record<AiProvider, { label: string; baseUrl: stri
   deepseek: {
     label: 'DeepSeek',
     baseUrl: 'https://api.deepseek.com/v1',
-    model: 'deepseek-chat',
+    model: 'deepseek-flash',
     help: 'DeepSeek 官方接口（OpenAI 兼容）。可在 platform.deepseek.com 获取 API Key。',
   },
   anthropic: {

@@ -1,4 +1,4 @@
-import { AlertTriangle, CalendarDays, ChevronsUpDown, FileText, FolderOpen, Inbox, LayoutDashboard, LogOut, PanelLeft, Plus, RefreshCw, Settings2, Sparkles, StickyNote, X } from 'lucide-react'
+import { AlertTriangle, CalendarDays, ChevronsUpDown, FileText, FolderOpen, Inbox, KeyRound, LayoutDashboard, LogOut, PanelLeft, Plus, RefreshCw, Settings2, Sparkles, StickyNote, X } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import './App.css'
 import './projects.css'
@@ -17,6 +17,7 @@ import { matchesText, useBodyMatches } from './shared/search'
 import { WorkspaceSearch } from './components/WorkspaceSearch'
 import NavButton from './components/NavButton'
 import Onboarding, { WorkspaceChooser } from './components/Onboarding'
+import { automation } from './storage/automations'
 import Home from './components/Home'
 import ProjectTree from './components/projects/ProjectTree'
 import AddProjectDialog from './components/projects/AddProjectDialog'
@@ -25,6 +26,7 @@ import { autoEnsureProjectIndexes, undoProjectAction } from './storage/projects'
 const NotesPage = lazy(() => import('./components/notes/NotesPage').then(m => ({ default: m.NotesPage })))
 const InboxPanel = lazy(() => import('./components/InboxPanel'))
 const ModulePanel = lazy(() => import('./components/ModulePanel'))
+const AiSettingsTab = lazy(() => import('./components/settings/AiSettingsTab'))
 const SettingsPage = lazy(() => import('./components/settings/SettingsPage'))
 const DocumentDrafter = lazy(() => import('./components/DocumentDrafter'))
 const SkillsPage = lazy(() => import('./components/skills/SkillsPage'))
@@ -55,6 +57,7 @@ export default function App() {
   const [ledgerTab, setLedgerTab] = useState<ModuleKey>('litigation')
   const [collapsed, setCollapsed] = useState(false)
   const [status, setStatus] = useState('')
+  const currentWorkspace = useRef('')
   const [autoNotice, setAutoNotice] = useState<{ count: number; token: string | null } | null>(null)
   const [dirty, setDirty] = useState(false)
   const switching = useRef<HTMLDialogElement>(null)
@@ -66,6 +69,11 @@ export default function App() {
   const navLensRef = useSlidingLens(navRef, '.nav-item.active', [active, collapsed, Boolean(snapshot)], 'vertical')
   const tabsLensRef = useSlidingLens(tabsRef, 'button.chosen', [active], 'horizontal')
   const workspace = snapshot?.workspacePath ?? ''
+  useEffect(() => {
+    if (!workspace || !isTauri() || workspaceLost) return
+    void automation(workspace, 'activate').catch(e => setStatus(friendlyError(e)))
+    return () => { void automation(workspace, 'close').catch(() => {}) }
+  }, [workspace, workspaceLost])
   const records = snapshot?.records ?? emptyRecords
   const config = snapshot?.config
   const moduleKey = active as ModuleKey
@@ -113,6 +121,7 @@ export default function App() {
     void go(record.module, { action: 'edit', id: record.id })
   }
   const openProject = async (record: RecordSummary) => {
+    if (active === 'project' && project?.path === record.path) return
     if (!await mayLeave()) return
     if (!record.path || records.filter(r => r.path === record.path).length !== 1) {
       setStatus('无法确定唯一的项目档案，请重读工作区。')
@@ -131,10 +140,15 @@ export default function App() {
     if (inLedger) return
     void go(ledgerTab)
   }
-  const openAI = () => { setTab('ai'); void go('settings') }
+  const [showAiSetup, setShowAiSetup] = useState(false)
+  const openAI = () => setShowAiSetup(true)
   const remember = () => setRecents(getRecentWorkspacesSync())
   const enter = useCallback((next: WorkspaceSnapshot) => {
     switching.current?.close()
+    currentWorkspace.current = next.workspacePath
+    setAutoNotice(null)
+    setProject(null)
+    setShowAiSetup(false)
     setSnapshot(next)
     setLost(false)
     setDirty(false)
@@ -148,17 +162,17 @@ export default function App() {
     remember()
   }, [])
 
-  const applyProjectChanges = (changes: RecordChanges) => {
+  const applyProjectChanges = (changes: RecordChanges, target = workspace) => {
     if (!changes.upserted.length && !changes.removed.length) return
-    setSnapshot(prev => prev && prev.workspacePath === workspace ? mergeChanges(prev, changes) : prev)
+    setSnapshot(prev => prev && prev.workspacePath === target ? mergeChanges(prev, changes) : prev)
   }
 
   // 打开/重读工作区后跑一次自动建档；失败静默，不打断主流程。
   const runAutoEnsure = async (wsPath: string) => {
     try {
       const result = await autoEnsureProjectIndexes(wsPath)
-      if (!result.ensured.length) return
-      applyProjectChanges(result.changes)
+      if (!result.ensured.length || currentWorkspace.current !== wsPath) return
+      applyProjectChanges(result.changes, wsPath)
       setAutoNotice({ count: result.ensured.length, token: result.undoToken })
     } catch { /* 静默 */ }
   }
@@ -202,7 +216,7 @@ export default function App() {
     setBusy(true)
     loadAppState().then(async state => {
       setRecents(state.recentWorkspaces ?? [])
-      if (state.lastWorkspace && await checkWorkspaceExists(state.lastWorkspace)) { enter(await openWorkspace(state.lastWorkspace)); void runAutoEnsure(state.lastWorkspace) }
+      if (state.lastWorkspace && await checkWorkspaceExists(state.lastWorkspace)) { const next = await openWorkspace(state.lastWorkspace); enter(next); void runAutoEnsure(next.workspacePath) }
     }).catch(err => setStatus(friendlyError(err))).finally(() => setBusy(false))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在启动时跑一次
   }, [enter])
@@ -277,6 +291,7 @@ export default function App() {
   }, [busy, workspace])
 
   const reload = async () => {
+    if (dirty && !await confirmAction('当前有未保存的修改，确定重新读取磁盘内容？项目草稿将保留，发生冲突时请核对后再处理。')) return
     setBusy(true)
     try {
       const next = await openWorkspace(workspace)
@@ -284,6 +299,7 @@ export default function App() {
       setLost(false)
       setStatus('已重新读取工作区。')
       void runAutoEnsure(workspace)
+      return next.records
     } catch (error) {
       const msg = friendlyError(error)
       if (lost(msg)) setLost(true)
@@ -294,6 +310,8 @@ export default function App() {
     if (!await mayLeave()) return
     await clearLastWorkspace()
     switching.current?.close()
+    currentWorkspace.current = ''
+    setAutoNotice(null)
     setSnapshot(null)
     setDirty(false)
     setPath('')
@@ -372,6 +390,10 @@ export default function App() {
         <h1>{definition?.label ?? pages[active as keyof typeof pages]}</h1>
         <div className="topbar-actions">
           <WorkspaceSearch snapshot={snapshot} onSelect={openRecord}/>
+          {!(active === 'settings' && tab === 'ai') &&
+            <button type="button" className="icon-ctl" aria-label="AI 配置" title="AI 配置与密钥" onClick={openAI}>
+              <KeyRound size={16}/>
+            </button>}
           <button type="button" className="icon-ctl" aria-label="重读工作区" title="重读 Markdown" disabled={busy} onClick={reload}><RefreshCw className={busy ? 'spinning' : ''} size={16}/></button>
           <button type="button" className="primary topbar-cta" onClick={() => creating.current?.showModal()}><Plus size={17}/>快速新建</button>
         </div>
@@ -397,16 +419,16 @@ export default function App() {
           active === 'inbox' ? <InboxPanel workspacePath={workspace} records={records} config={config} aiSettings={ai}
             onSnapshot={onSnapshot} setStatus={setStatus} onConfigureAi={openAI} onDirtyChange={setDirty}/> :
           active === 'notes' ? <NotesPage workspacePath={workspace} allRecords={records} setStatus={setStatus} onDirtyChange={setDirty}/> :
-          active === 'drafting' ? <DocumentDrafter snapshot={snapshot} aiSettings={ai} onConfigSaved={onConfigSaved}
+          active === 'drafting' ? <DocumentDrafter initialRecordId={intent?.id} snapshot={snapshot} aiSettings={ai} onConfigSaved={onConfigSaved}
             onConfigureAi={openAI} onDirtyChange={setDirty} setStatus={setStatus}/> :
           active === 'skills' ? <SkillsPage workspacePath={workspace} isTauriApp={isTauri()} setStatus={setStatus}/> :
-          active === 'calendar_event' ? <AgendaPage snapshot={snapshot} month={month} setMonth={setMonth}
+          active === 'calendar_event' ? <AgendaPage intent={intent} onDirtyChange={setDirty} snapshot={snapshot} month={month} setMonth={setMonth}
             onOpen={openRecord} onOpenReference={target => go(target.module, {action: 'edit', id: target.id})}
             setStatus={setStatus} onSnapshot={onSnapshot}/> :
-          active === 'project' && project?.path ? <ProjectPage snapshot={snapshot} recordPath={project.path}
+          active === 'project' && project?.path ? <ProjectPage key={project.path} snapshot={snapshot} recordPath={project.path}
             aiSettings={ai} onSnapshot={onSnapshot} setStatus={setStatus} onConfigureAi={openAI}
             onOpenReference={target => go(target.module, {action: 'edit', id: target.id})}
-            onNavigate={page => go(page)} onClose={() => go('home')} onDirtyChange={setDirty}/> :
+            onNavigate={page => go(page, page === 'drafting' ? { action: 'edit', id: project.id } : undefined)} onClose={() => go('home')} onDirtyChange={setDirty}/> :
           <>
             {inLedger && (
               <div ref={tabsRef} className="ledger-tabs lg-lens-track">
@@ -458,8 +480,12 @@ export default function App() {
       <div className="dialog-head">
         <h2>添加项目文件夹</h2>
       </div>
-      <AddProjectDialog snapshot={snapshot} onApplied={applyProjectChanges}/>
+      <AddProjectDialog key={workspace} snapshot={snapshot} onApplied={applyProjectChanges}/>
     </dialog>
+    {showAiSetup && <Suspense fallback={null}>
+      <AiSettingsTab settings={ai} config={config} onChange={setAi} setStatus={setStatus}
+        onClose={() => setShowAiSetup(false)} />
+    </Suspense>}
     {autoToast}
     {toast}
   </main>

@@ -205,7 +205,7 @@
 }
 
 /* --- Agenda & Business Rows --- */
-.overview button.agenda-row,
+:is(.overview, .agenda-page) button.agenda-row,
 .overview button.record-line,
 .overview button.invoice-link {
   width: 100%;
@@ -227,20 +227,20 @@
   transition: background 0.16s var(--ease-liquid), transform 0.16s var(--ease-liquid);
 }
 
-.overview button.agenda-row:first-of-type,
+:is(.overview, .agenda-page) button.agenda-row:first-of-type,
 .overview button.record-line:first-of-type,
 .overview button.invoice-link:first-of-type {
   border-top-color: transparent;
 }
 
-.overview button.agenda-row:hover,
+:is(.overview, .agenda-page) button.agenda-row:hover,
 .overview button.record-line:hover,
 .overview button.invoice-link:hover {
   background: rgba(201, 42, 38, 0.045);
   border-top-color: transparent;
 }
 
-.overview button.agenda-row {
+:is(.overview, .agenda-page) button.agenda-row {
   grid-template-columns: 56px auto 1fr auto;
   min-height: 62px;
 }
@@ -515,7 +515,7 @@
     height: 30px;
     width: 30px;
   }
-  .overview button.agenda-row {
+  :is(.overview, .agenda-page) button.agenda-row {
     gap: 9px;
   }
   .record-line time {
@@ -554,7 +554,7 @@
   .overview button.record-line {
     grid-template-columns: 34px 1fr;
   }
-  .overview button.agenda-row {
+  :is(.overview, .agenda-page) button.agenda-row {
     grid-template-columns: 46px auto 1fr auto;
     gap: 7px;
   }
@@ -635,9 +635,18 @@
   top: 0;
 }
 
-.agenda-more {
-  margin: 8px 4px 0;
-  font-size: 12px;
+.agenda-calendar.ledger .calendar-month-view {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.agenda-calendar.ledger .calendar-day {
+  min-height: 48px;
+  padding: 3px;
+}
+
+.agenda-calendar.ledger .calendar-day .day-events {
+  overflow: hidden;
+  max-height: 18px;
 }
 
 .event-editor {

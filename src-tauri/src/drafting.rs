@@ -241,28 +241,13 @@ fn variable_type(placeholder: &str) -> String {
     }
 }
 
-fn placeholders_from_docx(path: &PathBuf) -> Vec<String> {
-    let file = match std::fs::File::open(path) {
-        Ok(f) => f,
-        Err(_) => return Vec::new(),
-    };
-    let mut archive = match zip::ZipArchive::new(file) {
-        Ok(a) => a,
-        Err(_) => return Vec::new(),
-    };
-    let mut doc_xml = match archive.by_name("word/document.xml") {
-        Ok(f) => f,
-        Err(_) => return Vec::new(),
-    };
+fn metadata_for_new_docx(path: &PathBuf, id: String) -> Option<TemplateMetadata> {
+    let file = fs::File::open(path).ok()?;
+    let mut archive = zip::ZipArchive::new(file).ok()?;
+    let mut doc_xml = archive.by_name("word/document.xml").ok()?;
     let mut content = String::new();
-    if doc_xml.read_to_string(&mut content).is_err() {
-        return Vec::new();
-    }
-    placeholders_from_text(&strip_xml_tags(&content))
-}
-
-fn metadata_for_new_docx(path: &PathBuf, id: String) -> TemplateMetadata {
-    let placeholders = placeholders_from_docx(path);
+    doc_xml.read_to_string(&mut content).ok()?;
+    let placeholders = placeholders_from_text(&strip_xml_tags(&content));
     let variables: Vec<TemplateVariable> = placeholders
         .iter()
         .map(|placeholder| TemplateVariable {
@@ -285,7 +270,7 @@ fn metadata_for_new_docx(path: &PathBuf, id: String) -> TemplateMetadata {
         .unwrap_or("未命名模板")
         .to_string();
     let now = now_label();
-    TemplateMetadata {
+    Some(TemplateMetadata {
         id,
         title,
         description: if variables.is_empty() {
@@ -306,7 +291,7 @@ fn metadata_for_new_docx(path: &PathBuf, id: String) -> TemplateMetadata {
         },
         supports_free_draft: supports_free,
         updated_at: now,
-    }
+    })
 }
 
 fn list_templates_in_dir(dir: &PathBuf) -> AppResult<Vec<TemplateListItem>> {
@@ -488,6 +473,10 @@ pub fn drafting_sync_templates(workspace_path: String) -> AppResult<TemplateSync
             _ => continue,
         };
         let meta_path = dir.join(format!("{}.json", stem));
+        let Some(scanned) = metadata_for_new_docx(&path, stem) else {
+            incompatible += 1;
+            continue;
+        };
         if meta_path.exists() {
             let raw = match fs::read_to_string(&meta_path) {
                 Ok(value) => value,
@@ -497,6 +486,26 @@ pub fn drafting_sync_templates(workspace_path: String) -> AppResult<TemplateSync
                 Ok(value) => value,
                 Err(_) => continue,
             };
+            let changed = !meta
+                .variables
+                .iter()
+                .map(|v| &v.placeholder)
+                .eq(scanned.variables.iter().map(|v| &v.placeholder));
+            if changed {
+                // 同名替换模板时仅更新占位符集合，保留仍在使用的人工标签与类型。
+                meta.variables = scanned
+                    .variables
+                    .into_iter()
+                    .map(|v| {
+                        meta.variables
+                            .iter()
+                            .find(|old| old.placeholder == v.placeholder)
+                            .cloned()
+                            .unwrap_or(v)
+                    })
+                    .collect();
+                meta.status.clear();
+            }
             let free_ready = supports_free_draft(&meta.variables);
             let status = status_for_metadata(&meta);
             if meta.supports_free_draft != free_ready || meta.status.trim().is_empty() {
@@ -513,7 +522,7 @@ pub fn drafting_sync_templates(workspace_path: String) -> AppResult<TemplateSync
             continue;
         }
 
-        let meta = metadata_for_new_docx(&path, stem);
+        let meta = scanned;
         if meta.variables.is_empty() {
             incompatible += 1;
         }
@@ -705,6 +714,57 @@ mod tests {
         let text = strip_xml_tags(xml);
         let placeholders = placeholders_from_text(&text);
         assert_eq!(placeholders, vec!["draft_body", "client_name"]);
+    }
+
+    #[test]
+    fn rescan_updates_placeholders_preserving_custom_labels_and_skips_broken_files() {
+        let vault = crate::record_tests::Vault::new();
+        let ws = vault.0.to_string_lossy().to_string();
+        let dir = super::templates_dir(&ws).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("合同.docx");
+        let meta = dir.join("合同.json");
+        let write = |text: &str| {
+            use std::io::Write;
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            zip.start_file(
+                "word/document.xml",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+            write!(zip, "<w:p><w:t>{text}</w:t></w:p>").unwrap();
+            zip.finish().unwrap();
+        };
+        write("{title}{date}");
+        super::drafting_sync_templates(ws.clone()).unwrap();
+        let read = || {
+            serde_json::from_slice::<super::TemplateMetadata>(&std::fs::read(&meta).unwrap())
+                .unwrap()
+        };
+        let mut original = read();
+        original
+            .variables
+            .iter_mut()
+            .find(|v| v.placeholder == "date")
+            .unwrap()
+            .label = "签约日".into();
+        std::fs::write(&meta, serde_json::to_vec(&original).unwrap()).unwrap();
+        write("{client_name}{date}");
+        super::drafting_sync_templates(ws.clone()).unwrap();
+        let updated = read();
+        assert_eq!(updated.variables.len(), 2);
+        assert!(updated
+            .variables
+            .iter()
+            .any(|v| v.placeholder == "client_name"));
+        assert!(updated
+            .variables
+            .iter()
+            .any(|v| v.placeholder == "date" && v.label == "签约日"));
+        let before = std::fs::read(&meta).unwrap();
+        std::fs::write(path, b"broken").unwrap();
+        super::drafting_sync_templates(ws).unwrap();
+        assert_eq!(std::fs::read(meta).unwrap(), before);
     }
 
     #[test]

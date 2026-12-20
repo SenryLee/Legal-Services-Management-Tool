@@ -246,6 +246,8 @@ pub fn default_config(root: &Path) -> WorkspaceConfig {
                 field("subject", "审查对象/咨询内容", "long_text", false),
                 field("received_at", "接收日期", "date", false),
                 field("delivery_deadline", "交付期限", "date", false),
+                field("page_count", "页数", "number", false),
+                field("word_count", "字数", "number", false),
                 field("review_round", "审查轮次", "number", false),
                 field_options(
                     "status",

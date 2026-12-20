@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, CalendarDays, FilePenLine, Inbox, MessageSquarePlus, Plus, Send, ShieldCheck } from 'lucide-react'
 import { collectSchedules } from '../shared/calendar'
 import { moduleIcons, todayIso } from '../shared/constants'
@@ -6,10 +6,10 @@ import { formatDateLabel, isClosedStatus } from '../shared/utils'
 import type { ModuleKey, RecordSummary } from '../domain'
 import type { RecordChanges } from '../storage/changes'
 import { isTauri } from '../storage/app-state'
+import Tasks from './automations/Tasks'
+import { template, type Task } from '../storage/task-draft'
 import AssistantPane from './projects/AssistantPane'
-
-/** 技能标签来自后端内置技能，第 5 批起即真实 SKILL.md。 */
-const SKILL_CHIPS = ['更新台账', '案情摘要', '起草律师函', '庭前准备清单', '微信聊天分析']
+import { listSkills, type SkillInfo } from '../storage/skills'
 
 export default function Home({ records, workspacePath, onOpen, onNavigate, onAddProject, onSeedDemo, onChanges, onRefresh, setStatus, aiReady, onConfigureAi }: {
   records: RecordSummary[]
@@ -19,21 +19,29 @@ export default function Home({ records, workspacePath, onOpen, onNavigate, onAdd
   onAddProject: () => void
   onSeedDemo: () => void
   onChanges: (changes: RecordChanges) => void
-  onRefresh: () => void | Promise<void>
+  onRefresh: () => Promise<RecordSummary[] | undefined>
   setStatus: (status: string) => void
   aiReady: boolean
   onConfigureAi: () => void
 }) {
+  const [available, setAvailable] = useState<SkillInfo[]>([])
+  useEffect(() => {
+    let active = true
+    listSkills(workspacePath).then(items => {
+      if (active) setAvailable(items.filter(item => item.enabled))
+    }).catch(() => { if (active) setStatus('技能列表读取失败。') })
+    return () => { active = false }
+  }, [workspacePath, setStatus])
   const [scope, setScope] = useState('')
   const [text, setText] = useState('')
   const [skills, setSkills] = useState<string[]>([])
   const [chat, setChat] = useState<{ message: string; key: number } | null>(null)
+  const [request, setRequest] = useState<Task | null>(null)
   const today = todayIso()
-  const scopeRecords = useMemo(
-    () => (scope ? records.filter(record => record.path === scope) : records),
-    [records, scope],
-  )
-  const items = useMemo(() => collectSchedules(scopeRecords), [scopeRecords])
+  const scopeRecord = scope ? records.find(record => record.path === scope) : undefined
+  const items = useMemo(() => collectSchedules(records).filter(({ record }) =>
+    !scope || record.path === scope || (scopeRecord && record.fields.source_record_id === scopeRecord.id)
+  ), [records, scope, scopeRecord])
   const late = items.filter(item => item.date && item.date < today)
   const upcoming = items.filter(item => !item.date || item.date >= today).slice(0, 6)
   const projects = records.filter(
@@ -42,17 +50,15 @@ export default function Home({ records, workspacePath, onOpen, onNavigate, onAdd
   const recent = records
     .filter(record => record.module !== 'calendar_event')
     .slice(0, 6)
-  const scopeRecord = scope ? records.find(record => record.path === scope) : undefined
 
-  const toggleSkill = (name: string) =>
-    setSkills(current => current.includes(name) ? current.filter(item => item !== name) : [...current, name])
+  const toggleSkill = (id: string) =>
+    setSkills(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id])
 
   const send = () => {
     const value = text.trim()
     if (!value) return
     if (isTauri() && !aiReady) {
       onConfigureAi()
-      setStatus('指令框需要先配置 AI 模型（设置 → AI 配置），配置后即可对话。')
       return
     }
     setText('')
@@ -94,9 +100,9 @@ export default function Home({ records, workspacePath, onOpen, onNavigate, onAdd
             ))}
           </select>
           <div className="composer-skills">
-            {SKILL_CHIPS.map(name => (
-              <button key={name} type="button" className={'skill-chip' + (skills.includes(name) ? ' chosen' : '')}
-                aria-pressed={skills.includes(name)} onClick={() => toggleSkill(name)}>{name}</button>
+            {available.map(({ id, name }) => (
+              <button key={id} type="button" className={'skill-chip' + (skills.includes(id) ? ' chosen' : '')}
+                aria-pressed={skills.includes(id)} onClick={() => toggleSkill(id)}>{name}</button>
             ))}
           </div>
         </div>
@@ -108,6 +114,9 @@ export default function Home({ records, workspacePath, onOpen, onNavigate, onAdd
             placeholder={scopeRecord
               ? `在「${scopeRecord.title}」里：说一句今天要办的事…`
               : '说一句今天要办的事，或让它更新台账、起草文书…'} />
+          <button type="button" onClick={() => setRequest({
+            ...template('custom', today), original: text, instruction: text, project: scopeRecord?.id ?? '', skills,
+          })}>定时执行</button>
           <button type="button" className="primary" onClick={send}><Send size={15} />发送</button>
         </div>
       </section>
@@ -163,6 +172,13 @@ export default function Home({ records, workspacePath, onOpen, onNavigate, onAdd
           <button type="button" key={label} onClick={run}><span className="shortcut-icon" aria-hidden="true"><Icon size={16} /></span><span>{label}</span></button>)}
         </div>
       </section>
+      <Tasks root={workspacePath} request={request} ready={aiReady} configure={onConfigureAi} records={records} onOpen={onOpen}
+        onChat={(value, id) => {
+          setChat(null)
+          setSkills([])
+          setScope(records.find(r => r.id === id)?.path ?? '')
+          setText('请根据以下定时任务结果继续办理，修改前先提案。\n' + value)
+        }}/>
     </aside>
   </div>
 }

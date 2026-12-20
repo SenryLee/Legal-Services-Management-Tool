@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
-import type { RecordSummary, WorkspaceSnapshot } from '../domain'
+import type { RecordSummary } from '../domain'
 import { isTauri } from './app-state'
-import { saveDemo } from './workspace'
+import { loadDemo, saveDemo } from './workspace'
 import { localIsoDate } from '../shared/date'
 import type { RecordChanges } from './changes'
 import { updateRecord } from './records'
@@ -17,6 +17,8 @@ export interface PendingChange {
 }
 
 export interface Proposal {
+  revision?: string
+  read?: string
   recordId: string
   title: string
   changes: PendingChange[]
@@ -24,10 +26,15 @@ export interface Proposal {
 }
 
 export interface AgentTurn {
-  status: 'completed' | 'awaiting_confirmation'
   content: string
-  proposal: Proposal | null
-  changes: RecordChanges | null
+  batch: string
+  proposals: Proposal[]
+}
+
+export interface Outcome {
+  message: string
+  written: boolean
+  undo?: string
 }
 
 export interface SessionHandle {
@@ -47,15 +54,19 @@ interface ToolCallPayload {
 }
 
 /** 待确认的提案工具参数 → 确认卡片用的结构（旧值从当前记录回填）。 */
-function proposalFromTool(tool: ToolCallPayload, records: RecordSummary[]): Proposal | null {
+function proposalFromTool(tool: ToolCallPayload, records: RecordSummary[]): Proposal {
+  if (tool.name !== 'propose_record_changes') {
+    const reads: Record<string, string> = { search_records: '检索台账', list_dir: '列出目录', stat_file: '查看文件信息', read_document: '读取文件', get_case_context: '读取项目档案' }
+    return { recordId: '', title: reads[tool.name] ?? '不支持的操作', read: JSON.stringify(tool.arguments), changes: [], bodyAppend: '' }
+  }
   const recordId = String(tool.arguments?.record_id ?? '')
-  if (!recordId) return null
-  const record = records.find(item => item.id === recordId)
+  const matches = records.filter(item => item.id === recordId)
+  const record = matches.length === 1 ? matches[0] : undefined
   return {
-    recordId,
+    recordId, revision: record?.revision,
     title: record?.title ?? '',
-    changes: (tool.arguments?.field_changes ?? [])
-      .filter(change => change.field_key)
+    changes: (Array.isArray(tool.arguments?.field_changes) ? tool.arguments.field_changes : [])
+      .filter(change => change?.field_key)
       .map(change => ({
         field: String(change.field_key),
         from: record ? textValue(record.fields[String(change.field_key)]) : '',
@@ -92,41 +103,35 @@ export async function sendSessionMessage(
   records: RecordSummary[],
 ): Promise<AgentTurn> {
   if (isTauri()) {
-    const result = await invoke<{
-      status: string
-      content: string | null
-      pendingActions?: ToolCallPayload[]
-    }>('agent_session_send', { sessionId: handle.sessionId, content: message })
-    const proposalTool = (result.pendingActions ?? []).find(action => action.name === 'propose_record_changes')
-    return {
-      status: result.status === 'awaiting_confirmation' ? 'awaiting_confirmation' : 'completed',
-      content: result.content ?? '',
-      proposal: proposalTool ? proposalFromTool(proposalTool, records) : null,
-      changes: null,
-    }
+    const result = await invoke<{ batch: string; content: string | null; pendingActions: ToolCallPayload[] }>(
+      'agent_session_send', { sessionId: handle.sessionId, content: message })
+    return { batch: result.batch, content: result.content ?? '', proposals: result.pendingActions.map(t => proposalFromTool(t, records)) }
   }
   return demoTurn(handle, message, records)
 }
 
-export async function confirmSession(
-  handle: SessionHandle,
-  confirmed: boolean,
-  workspacePath: string,
-  records: RecordSummary[],
-): Promise<AgentTurn> {
+export async function confirmSession(handle: SessionHandle, turn: AgentTurn, indices: number[],
+  workspacePath: string, records: RecordSummary[]): Promise<{ outcomes: Outcome[]; changes?: RecordChanges }> {
   if (isTauri()) {
-    const result = await invoke<{ status: string; content: string | null }>('agent_session_confirm', {
-      sessionId: handle.sessionId,
-      confirmed,
-    })
-    return {
-      status: result.status === 'awaiting_confirmation' ? 'awaiting_confirmation' : 'completed',
-      content: result.content ?? '',
-      proposal: null,
-      changes: null,
-    }
+    const approved = indices.map(index => ({ index, revision: turn.proposals[index].revision }))
+    const outcomes = await invoke<Outcome[]>('agent_session_confirm', { sessionId: handle.sessionId, batch: turn.batch, approved })
+    return { outcomes }
   }
-  return demoConfirm(handle, confirmed, workspacePath, records)
+  return demoConfirm(handle, indices.includes(0), workspacePath, records)
+}
+
+export async function undoAssistant(workspacePath: string, token: string): Promise<RecordChanges> {
+  if (isTauri()) return invoke<RecordChanges>('undo_assistant', { workspacePath, token })
+  const receipt = demoUndo.get(token)
+  if (!receipt || receipt.workspace !== workspacePath) throw new Error('撤销凭证已失效。')
+  const snapshot = loadDemo(workspacePath)
+  const current = snapshot.records.filter(r => belongsTo(r, receipt.id))
+  if (JSON.stringify(current) !== receipt.after) throw new Error('记录已变化，不能覆盖后续编辑。')
+  const remaining = snapshot.records.filter(r => !belongsTo(r, receipt.id))
+  snapshot.records = [...receipt.before, ...remaining]
+  saveDemo(snapshot)
+  demoUndo.delete(token)
+  return { upserted: receipt.before, removed: current.map(r => r.id), diagnostics: snapshot.diagnostics }
 }
 
 export async function endSession(handle: SessionHandle): Promise<void> {
@@ -135,6 +140,7 @@ export async function endSession(handle: SessionHandle): Promise<void> {
     return
   }
   demoState.delete(handle.sessionId)
+  for (const token of demoUndo.keys()) if (token.startsWith(handle.sessionId + ':')) demoUndo.delete(token)
 }
 
 // ---------------------------------------------------------------------------
@@ -142,19 +148,20 @@ export async function endSession(handle: SessionHandle): Promise<void> {
 // ---------------------------------------------------------------------------
 
 const demoState = new Map<string, Proposal>()
+const demoUndo = new Map<string, { workspace: string; id: string; before: RecordSummary[]; after: string }>()
+const belongsTo = (record: RecordSummary, id: string) => record.id === id || record.fields.source_record_id === id
 
 const isCase = (record: RecordSummary) => record.module === 'litigation' || record.module === 'non_litigation'
 
 function demoTurn(handle: SessionHandle, message: string, records: RecordSummary[]): AgentTurn {
   const target = records.find(record => record.path === handle.projectPath && isCase(record))
-    ?? records.find(isCase)
+    ?? (handle.projectPath ? undefined : records.find(isCase))
   const looksLikeUpdate = /更新|记一下|改成|改到|开庭|沟通|任务|状态/.test(message)
   if (!target || !looksLikeUpdate) {
     return {
-      status: 'completed',
+      batch: '',
       content: '这是浏览器演示模式，没有连接模型。在桌面应用里配置 AI 后，这里可以更新台账、总结案情、起草文书。打开「技能」页可以看到预置的能力。',
-      proposal: null,
-      changes: null,
+      proposals: [],
     }
   }
   const changes = [
@@ -165,16 +172,16 @@ function demoTurn(handle: SessionHandle, message: string, records: RecordSummary
   }
   const proposal: Proposal = {
     recordId: target.id,
+    revision: target.revision,
     title: target.title,
     changes,
     bodyAppend: `助手（演示）记录：${message}`,
   }
   demoState.set(handle.sessionId, proposal)
   return {
-    status: 'awaiting_confirmation',
+    batch: handle.sessionId,
     content: `好的，我按你的意思拟了一版台账改动（写入「${target.title}」），确认后生效。`,
-    proposal,
-    changes: null,
+    proposals: [proposal],
   }
 }
 
@@ -183,28 +190,32 @@ async function demoConfirm(
   confirmed: boolean,
   workspacePath: string,
   records: RecordSummary[],
-): Promise<AgentTurn> {
+) {
   const proposal = demoState.get(handle.sessionId) ?? null
   demoState.delete(handle.sessionId)
   if (!confirmed || !proposal) {
-    return { status: 'completed', content: '好的，这次不写入。需要调整请直接告诉我。', proposal: null, changes: null }
+    return { outcomes: [{ message: '已取消。', written: false }] }
   }
-  const target = records.find(record => record.id === proposal.recordId && isCase(record))
-  if (!target) throw new Error('演示工作区里没有可写入的项目。')
+  const matches = records.filter(record => record.id === proposal.recordId && isCase(record))
+  const target = matches.length === 1 ? matches[0] : undefined
+  if (!target || target.revision !== proposal.revision) {
+    return { outcomes: [{ message: '档案已变化或编号不唯一，请重新提案。', written: false }] }
+  }
   const fields = { ...target.fields }
   for (const change of proposal.changes) fields[change.field] = change.to
-  const base = { workspacePath } as WorkspaceSnapshot
+  const base = loadDemo(workspacePath)
+  const before = base.records.filter(r => belongsTo(r, target.id))
   const snapshot = await updateRecord(
     base,
     target.path ?? '', target.module, fields,
     (target.body ?? '') + `\n\n## 助手记录 ${localIsoDate(new Date())}\n\n${proposal.bodyAppend}\n`,
     target.revision,
   )
-  saveDemo(snapshot)
+  const undo = handle.sessionId + ':' + crypto.randomUUID()
+  const after = JSON.stringify(snapshot.records.filter(r => belongsTo(r, target.id)))
+  demoUndo.set(undo, { workspace: workspacePath, id: target.id, before, after })
   return {
-    status: 'completed',
-    content: `已写入 ${target.id}（演示模式）。`,
-    proposal: null,
+    outcomes: [{ message: `已写入 ${target.id}（演示模式）。`, written: true, undo }],
     changes: { upserted: snapshot.records, removed: [], diagnostics: [] },
   }
 }

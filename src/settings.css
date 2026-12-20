@@ -9,7 +9,6 @@
 
 .settings-tabs,
 .module-pills,
-.provider-pills,
 .switch-row,
 .tech-item,
 .about-logo,
@@ -103,15 +102,13 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
-.module-pills button,
-.provider-pills button {
+.module-pills button {
   min-height: 34px;
   padding: 4px 13px;
   font-weight: 500;
 }
 
-.module-pills button.active,
-.provider-pills button.active {
+.module-pills button.active {
   background: linear-gradient(180deg, rgba(201, 42, 38, 0.14), rgba(201, 42, 38, 0.08));
   color: var(--accent-deep);
   border-color: rgba(201, 42, 38, 0.24);
@@ -211,10 +208,6 @@
 .test-banner.ok,
 .ready-badge {
   color: var(--jade);
-}
-
-.ready-badge.off {
-  color: var(--kraft-deep);
 }
 
 .test-banner.fail,
@@ -360,5 +353,79 @@
   }
   .settings-tabs {
     border-radius: 16px;
+  }
+}
+
+.settings-page.ai-setup-dialog {
+  width: min(620px, 94vw);
+  max-height: 90vh;
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+}
+
+.ai-setup {
+  max-width: 720px;
+  margin: 0;
+}
+
+.ai-setup h2,
+.ai-setup .test-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-setup .ai-scope {
+  margin: -6px 0 0;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+.ai-fields {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.ai-target {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ai-secret {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+}
+
+.ai-advanced {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.ai-advanced > :not(summary) {
+  margin-top: 14px;
+}
+
+.ai-setup summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+
+@media (min-width: 601px) {
+  .ai-extra-prompt {
+    grid-column: span 2;
+  }
+}
+
+@media (max-width: 600px) {
+  .ai-target,
+  .ai-setup .ai-advanced .field-row {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

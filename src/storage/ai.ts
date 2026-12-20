@@ -62,6 +62,9 @@ export const loadAiSettings = async (): Promise<AISettings> => {
   }
 }
 
+export const hasSavedAiKey = (provider: AISettings['provider'], baseUrl: string) =>
+  invoke<boolean>('ai_key_status', { provider, baseUrl })
+
 export const saveAiSettings = async (settings: AISettings, clearKey = false): Promise<AISettings> => {
   if (!isTauri()) throw new Error('请在桌面应用中设置 AI 服务。')
   if (settings.provider === 'custom' && !settings.baseUrl.trim()) throw new Error('请填写自定义服务地址。')

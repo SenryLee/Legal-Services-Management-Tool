@@ -93,6 +93,9 @@ export const updateRecord = async (
   if (index < 0) throw new Error('未找到要修改的记录。')
 
   const current = snapshot.records[index]
+  if (current.module !== moduleKey || (expectedRevision && current.revision !== expectedRevision)) {
+    throw new Error('记录已变化，请重新读取后再修改。')
+  }
   const id = current.id
   const nextFields: Record<string, unknown> = {
     ...fields,
@@ -104,6 +107,7 @@ export const updateRecord = async (
 
   snapshot.records[index] = {
     ...current,
+    revision: crypto.randomUUID(),
     title,
     date: dateFromFields(nextFields),
     status: String(nextFields.status ?? nextFields.invoice_status ?? nextFields.conclusion ?? ''),
@@ -167,6 +171,13 @@ export async function deleteRecord(base: WorkspaceSnapshot, recordPath: string, 
   const snapshot = loadDemo(workspacePath)
   const selected = snapshot.records.find(item => item.path === recordPath)
   if (!selected) throw new Error('记录已不存在')
+  if (expectedRevision && selected.revision !== expectedRevision) throw new Error('记录已变化，请重读后再删除。')
+  if (selected.module === 'service_contract') {
+    const linked = snapshot.records.filter(r => r.module === 'invoice' && (r.fields.contract_id
+      ? r.fields.contract_id === selected.id : r.fields.contract_title === selected.title))
+    if (linked.length) throw new Error('请先解除或更换下列开票记录的合同关联：' +
+      linked.map(r => r.id + ' ' + r.title).join('、'))
+  }
   const removed = snapshot.records.filter(r => r === selected || r.fields.source_record_id === selected.id)
   const trashId = crypto.randomUUID()
   localStorage.setItem('legalbiz-trash:' + workspacePath + ':' + trashId, JSON.stringify(removed))

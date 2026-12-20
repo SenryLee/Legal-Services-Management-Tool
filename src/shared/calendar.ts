@@ -15,6 +15,12 @@ export function sourceField(event: RecordSummary, source: ModuleKey) {
   return String(event.fields.source_field || eventRules(source).find(([, kind]) => kind === event.fields.event_type)?.[0] || '')
 }
 
+export const hearingStatus = (status: unknown) => {
+  if (status === '取消') return '已取消'
+  if (status === '延期') return '已延期'
+  if (status === '已开庭') return '已完成'
+}
+
 export interface ScheduleItem {
   key: string
   title: string
@@ -34,9 +40,10 @@ export function collectSchedules(records: RecordSummary[]): ScheduleItem[] {
     const source = byId.get(textValue(r.fields.source_record_id))
     const field = source ? sourceField(r, source.module) : ''
     if (source && field) linked.add(source.id + field)
+    if (field === 'hearing_date' && hearingStatus(source?.fields.hearing_status)) continue
     if (field === 'received_at') continue // 接收日留在日历里，不把历史接收日期列为逾期任务。
     const date = textValue(r.fields.date ?? r.date)
-    if (!date || isClosedStatus(r.status) || isClosedStatus(source?.status)) continue
+    if (!date || (r.status ?? r.fields.status) === '已延期' || isClosedStatus(r.status ?? r.fields.status) || isClosedStatus(source?.status)) continue
     items.push({ key: r.path ?? r.id, date, title: r.title, time: textValue(r.fields.time), type: textValue(r.fields.event_type) || '日程', record: r })
   }
   for (const r of records) {
@@ -47,7 +54,7 @@ export function collectSchedules(records: RecordSummary[]): ScheduleItem[] {
       items.push({ key: (r.path ?? r.id) + key, date, type, title, time: '', record: r })
     }
     if (r.module === 'litigation') {
-      add('hearing_date', '开庭')
+      if (!hearingStatus(r.fields.hearing_status)) add('hearing_date', '开庭')
       add('limitation_deadline', '期限')
       if (r.fields.next_task || r.fields.next_task_due) add('next_task_due', '任务', textValue(r.fields.next_task) || r.title)
     }

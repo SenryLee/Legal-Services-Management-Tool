@@ -191,6 +191,17 @@ pub fn load_ai_settings(
     Ok(settings)
 }
 
+/// 切换服务时只返回凭据是否存在，密钥始终由后端读取。
+#[tauri::command]
+pub fn ai_key_status(provider: String, base_url: String) -> AppResult<bool> {
+    let settings = AiSettings {
+        provider,
+        base_url,
+        ..Default::default()
+    };
+    Ok(stored_key(&settings)?.is_some())
+}
+
 #[tauri::command]
 pub fn save_ai_settings(
     app: tauri::AppHandle,
@@ -248,13 +259,7 @@ pub fn ai_default_system_prompt() -> &'static str {
     DEFAULT_SYSTEM_PROMPT
 }
 
-#[tauri::command]
-pub async fn ai_chat(
-    app: tauri::AppHandle,
-    mut settings: AiSettings,
-    messages: Vec<ChatMessage>,
-) -> AppResult<ChatResult> {
-    resolve_request_key(&app, &mut settings)?;
+fn resolved_target(settings: &AiSettings) -> (String, String, String) {
     let provider = if settings.provider.is_empty() {
         "openai".to_string()
     } else {
@@ -270,6 +275,26 @@ pub async fn ai_chat(
     } else {
         settings.model.trim().to_string()
     };
+    (provider, base_url, model)
+}
+
+pub(crate) fn target_for(settings: &AiSettings) -> serde_json::Value {
+    serde_json::json!(resolved_target(settings))
+}
+
+pub(crate) fn automation_target(app: &tauri::AppHandle) -> AppResult<serde_json::Value> {
+    let settings = disk_settings(app)?.ok_or("请先配置 AI 接口。")?;
+    Ok(target_for(&settings))
+}
+
+#[tauri::command]
+pub async fn ai_chat(
+    app: tauri::AppHandle,
+    mut settings: AiSettings,
+    messages: Vec<ChatMessage>,
+) -> AppResult<ChatResult> {
+    resolve_request_key(&app, &mut settings)?;
+    let (provider, base_url, model) = resolved_target(&settings);
     let api_key = settings.api_key.trim().to_string();
     if api_key.is_empty() {
         return Err("尚未配置 API Key（去设置 → AI 配置）".into());
@@ -317,7 +342,10 @@ pub async fn ai_chat(
 }
 
 #[tauri::command]
-pub async fn ai_test(app: tauri::AppHandle, settings: AiSettings) -> AppResult<ChatResult> {
+pub async fn ai_test(app: tauri::AppHandle, mut settings: AiSettings) -> AppResult<ChatResult> {
+    if settings.api_key.trim().is_empty() {
+        settings.api_key = stored_key(&settings)?.ok_or("请填写该服务的 API Key。")?;
+    }
     let messages = vec![
         ChatMessage {
             role: "system".into(),
@@ -348,7 +376,7 @@ fn default_base_url(provider: &str) -> &'static str {
 
 fn default_model(provider: &str) -> &'static str {
     match provider {
-        "deepseek" => "deepseek-chat",
+        "deepseek" => "deepseek-flash",
         "anthropic" | "claude" => "claude-sonnet-4-5",
         "doubao" | "ark" | "volces" => "doubao-1-5-pro-32k-250115",
         _ => "gpt-4o-mini",
@@ -596,21 +624,7 @@ pub(crate) async fn call_llm_with_tools(
     tools: &[ToolDefinition],
     tool_choice: Option<String>,
 ) -> AppResult<AgentChatResult> {
-    let provider = if settings.provider.is_empty() {
-        "openai".to_string()
-    } else {
-        settings.provider.clone()
-    };
-    let base_url = if settings.base_url.trim().is_empty() {
-        default_base_url(&provider).to_string()
-    } else {
-        settings.base_url.trim().trim_end_matches('/').to_string()
-    };
-    let model = if settings.model.trim().is_empty() {
-        default_model(&provider).to_string()
-    } else {
-        settings.model.trim().to_string()
-    };
+    let (provider, base_url, model) = resolved_target(&settings);
     let api_key = settings.api_key.trim().to_string();
     if api_key.is_empty() {
         return Err("尚未配置 API Key（去设置 → AI 配置）".into());
@@ -663,6 +677,14 @@ pub(crate) async fn call_llm_with_tools(
     })
 }
 
+// 当前工具会话只保存可见回答与工具结果。官方 DeepSeek 使用非思考模式，
+// 以免下一轮要求回传未保存的 reasoning_content。自定义网关保持原请求格式。
+fn tool_options(base_url: &str, body: &mut serde_json::Value) {
+    if matches!(base_url, "https://api.deepseek.com" | "https://api.deepseek.com/v1") {
+        body["thinking"] = serde_json::json!({"type": "disabled"});
+    }
+}
+
 /// OpenAI-compatible chat with tools support.
 async fn call_openai_with_tools(
     client: &reqwest::Client,
@@ -704,6 +726,7 @@ async fn call_openai_with_tools(
     }
     if !tools.is_empty() {
         body["tools"] = serde_json::json!(openai_tools);
+        tool_options(base_url, &mut body);
     }
     match tool_choice.as_deref() {
         Some("none") => {
@@ -996,6 +1019,23 @@ async fn call_anthropic_with_tools(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deepseek_preset_uses_one_target_and_scopes_tool_options() {
+        let mut settings = AiSettings { provider: "deepseek".into(), ..Default::default() };
+        let (_, url, model) = resolved_target(&settings);
+        assert_eq!(model, "deepseek-flash");
+        let mut body = serde_json::json!({});
+        tool_options(&url, &mut body);
+        assert_eq!(body["thinking"]["type"], "disabled");
+        settings.base_url = "https://gateway.example/v1/".into();
+        settings.model = "my-model".into();
+        let (_, url, model) = resolved_target(&settings);
+        assert_eq!(model, "my-model");
+        let mut other = serde_json::json!({});
+        tool_options(&url, &mut other);
+        assert!(other.get("thinking").is_none());
+    }
 
     #[test]
     fn credentials_never_serialize_and_are_scoped_to_the_service() {

@@ -4,14 +4,16 @@ import type { RecordSummary } from '../../domain'
 import { isTauri } from '../../storage/app-state'
 import {
   confirmSession, endSession, sendSessionMessage, startSession,
-  type Proposal, type SessionHandle,
+  undoAssistant, type AgentTurn, type SessionHandle,
 } from '../../storage/ai-agent'
 import type { RecordChanges } from '../../storage/changes'
-import { friendlyError } from '../../shared/utils'
+import { confirmAiRequest, loadAiSettings } from '../../storage/ai'
+import { confirmAction, friendlyError } from '../../shared/utils'
 
 interface ChatEntry {
   role: 'user' | 'assistant'
   content: string
+  undo?: string
 }
 
 export default function AssistantPane({
@@ -26,13 +28,15 @@ export default function AssistantPane({
   aiReady: boolean
   onConfigureAi: () => void
   onChanges?: (changes: RecordChanges) => void
-  onRefresh: () => void | Promise<void>
+  onRefresh: () => Promise<RecordSummary[] | undefined>
   setStatus: (status: string) => void
   className?: string
 }) {
-  const [handle, setHandle] = useState<SessionHandle | null>(null)
+  const mounted = useRef(false)
   const [entries, setEntries] = useState<ChatEntry[]>([])
-  const [proposal, setProposal] = useState<Proposal | null>(null)
+  const [pending, setPending] = useState<AgentTurn | null>(null)
+  const [selected, setSelected] = useState<number[]>([])
+  const [retry, setRetry] = useState(false)
   const [draft, setDraft] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -42,44 +46,64 @@ export default function AssistantPane({
   const chatReady = !isTauri() || aiReady
 
   useEffect(() => {
-    handleRef.current = handle
-  }, [handle])
-
-  // 卸载时结束会话。
-  useEffect(() => () => {
-    const current = handleRef.current
-    if (current) void endSession(current)
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      if (handleRef.current) void endSession(handleRef.current)
+    }
   }, [])
 
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight
-  }, [entries, proposal, busy])
+  }, [entries, pending, busy])
 
   const ensureSession = async (): Promise<SessionHandle | null> => {
     if (handleRef.current) return handleRef.current
     const started = await startSession({ workspacePath, projectPath, selectedSkills })
+    if (!mounted.current) {
+      void endSession(started)
+      return null
+    }
     handleRef.current = started
-    setHandle(started)
     return started
   }
 
-  const send = async (message: string) => {
+  const respond = async (session: SessionHandle, text: string, latest = records) => {
+    const turn = await sendSessionMessage(session, text, latest)
+    if (!mounted.current) return
+    if (turn.content || !turn.proposals.length) {
+      setEntries(current => [...current, { role: 'assistant', content: turn.content || '未返回内容。' }])
+    }
+    setRetry(false)
+    setPending(turn.proposals.length ? turn : null)
+    setSelected(turn.proposals.length === 1 ? [0] : [])
+  }
+
+  const send = async (message: string, resume = false) => {
     const text = message.trim()
-    if (!text || busy) return
-    setEntries(current => [...current, { role: 'user', content: text }])
-    setDraft('')
+    if ((!text && !resume) || busy || pending) return
     setBusy(true)
     setError('')
     try {
       const session = await ensureSession()
       if (!session) return
-      const turn = await sendSessionMessage(session, text, records)
-      setEntries(current => [...current, { role: 'assistant', content: turn.content || '（无回复）' }])
-      setProposal(turn.proposal)
+      if (isTauri()) {
+        const project = projectPath && records.find(r => r.path === projectPath)
+        await confirmAiRequest(await loadAiSettings(), [
+          project ? `项目「${project.title}」（${project.id}）的字段及办案记录前 1500 字` : '工作区指令',
+          '技能：' + (session.skillsLoaded.join('、') || '无'),
+          '将发送本次指令、会话历史、所列技能内容和获准读取的材料。'
+        ].join('\n'))
+      }
+      if (!mounted.current) return
+      if (!resume) {
+        setEntries(current => [...current, { role: 'user', content: text }])
+        setDraft('')
+      }
+      await respond(session, text)
     } catch (e) {
-      const message2 = friendlyError(e)
-      setError(message2)
-      setEntries(current => [...current, { role: 'assistant', content: '出错了：' + message2 }])
+      setError(friendlyError(e))
+      if (!resume) setDraft(text)
     } finally {
       setBusy(false)
     }
@@ -94,22 +118,42 @@ export default function AssistantPane({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seedMessage])
 
-  const confirm = async (accepted: boolean) => {
+  const confirm = async (indices: number[]) => {
     const session = handleRef.current
-    if (!session || busy || !proposal) return
+    if (!session || busy || !pending) return
     setBusy(true)
+    setError('')
     try {
-      const turn = await confirmSession(session, accepted, workspacePath, records)
-      setProposal(null)
-      setEntries(current => [...current, { role: 'assistant', content: turn.content || (accepted ? '已写入。' : '已取消。') }])
-      if (turn.changes && onChanges) onChanges(turn.changes)
-      else await onRefresh()
-      setStatus(accepted ? '助手已写入台账。' : '已取消本次修改。')
+      const { outcomes, changes } = await confirmSession(session, pending, indices, workspacePath, records)
+      if (!mounted.current) return
+      setPending(null)
+      setEntries(current => [...current, ...outcomes.map(o => ({ role: 'assistant' as const, content: o.message, undo: o.undo }))])
+      setStatus(outcomes.map(o => o.message).join('；'))
+      let latest = records
+      if (changes && onChanges) onChanges(changes)
+      else if (outcomes.some(o => o.written)) latest = await onRefresh() ?? records
+      if (isTauri() && indices.length && mounted.current) {
+        setRetry(true)
+        await respond(session, '', latest)
+      }
     } catch (e) {
       setError(friendlyError(e))
     } finally {
       setBusy(false)
     }
+  }
+
+  const undo = async (token: string) => {
+    if (busy || !await confirmAction('撤销这次助手修改并还原关联日程？')) return
+    setBusy(true)
+    try {
+      const changes = await undoAssistant(workspacePath, token)
+      if (!mounted.current) return
+      onChanges?.(changes)
+      setEntries(items => items.map(e => e.undo === token ? { ...e, undo: undefined, content: e.content + '（已撤销）' } : e))
+      setStatus('已撤销该条修改。')
+    } catch (e) { setError(friendlyError(e)) }
+    finally { setBusy(false) }
   }
 
   if (!chatReady) {
@@ -131,12 +175,18 @@ export default function AssistantPane({
     )}
     <div className="chat-log" ref={logRef}>
       {entries.map((entry, index) => (
-        <div key={index} className={'chat-bubble ' + entry.role}>{entry.content}</div>
+        <div key={index} className={'chat-bubble ' + entry.role}>{entry.content}
+          {entry.undo && <button disabled={busy} onClick={() => void undo(entry.undo!)}>撤销本次写入</button>}
+        </div>
       ))}
       {busy && <div className="chat-bubble assistant busy"><Loader2 className="spinning" size={14} />思考中…</div>}
-      {proposal && (
-        <div className="proposal-card" role="dialog" aria-label="修改提案">
-          <h4><Check size={14} /> 修改提案{proposal.title ? ` · ${proposal.title}` : ''}</h4>
+      {pending?.proposals.map((proposal, i) => (
+        <div className="proposal-card" key={i} role="group" aria-label={proposal.read ? '读取请求' : '修改提案'}>
+          <label><input type="checkbox" disabled={busy} checked={selected.includes(i)}
+            onChange={e => setSelected(e.target.checked ? [...selected, i] : selected.filter(j => j !== i))}/>
+            {proposal.read ? '读取并发送' : '修改提案'} · {proposal.title} {proposal.recordId}
+          </label>
+          {proposal.read && <p>{proposal.read}</p>}
           <ul>
             {proposal.changes.map((change, index) => (
               <li key={index}>
@@ -149,12 +199,14 @@ export default function AssistantPane({
           {proposal.bodyAppend && (
             <p className="proposal-append">追加办案记录：{proposal.bodyAppend}</p>
           )}
-          <div className="proposal-actions">
-            <button type="button" className="ghost" disabled={busy} onClick={() => void confirm(false)}><X size={14} />不写入</button>
-            <button type="button" className="primary" disabled={busy} onClick={() => void confirm(true)}>确认写入</button>
-          </div>
         </div>
-      )}
+      ))}
+      {pending && <div className="proposal-actions">
+        <button type="button" className="ghost" disabled={busy} onClick={() => void confirm([])}><X size={14} />全部拒绝</button>
+        <button type="button" className="primary" disabled={busy || !selected.length} onClick={() => void confirm(selected)}>
+          <Check size={14}/>{selected.some(i => pending.proposals[i].read) ? '确认所选并发送' : '确认写入'}（{selected.length}）</button>
+      </div>}
+      {retry && !busy && <button onClick={() => void send('', true)}>仅重试模型回复</button>}
       {error && <p className="np-error">{error}</p>}
     </div>
     <form className="chat-input" onSubmit={event => { event.preventDefault(); void send(draft) }}>
@@ -163,7 +215,7 @@ export default function AssistantPane({
           if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(draft) }
         }}
         placeholder={projectPath ? '在这个项目里：…' : '例如：把今天的沟通记进岚山案的台账'} />
-      <button type="submit" className="primary" disabled={busy || !draft.trim()}><Send size={15} /></button>
+      <button type="submit" className="primary" disabled={busy || !!pending || !draft.trim()}><Send size={15} /></button>
     </form>
   </div>
 }

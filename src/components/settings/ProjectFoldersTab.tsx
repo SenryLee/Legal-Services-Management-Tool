@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Loader2, MapPin, RotateCcw, Save, Unlink } from 'lucide-react'
 import type { WorkspaceSnapshot } from '../../domain'
-import { pickWorkspaceDirectory, saveConfig } from '../../storage'
+import { openWorkspace, pickWorkspaceDirectory, saveConfig } from '../../storage'
 import {
   listProjectLinks, readIndexTemplate, relocateProjectLink, removeProjectLink,
   resetIndexTemplate, saveIndexTemplate, type ProjectLinkInfo,
@@ -58,6 +58,7 @@ export default function ProjectFoldersTab({ snapshot, workspacePath, config, onC
       const dir = await pickWorkspaceDirectory()
       if (!dir) return
       await relocateProjectLink(workspacePath, link.id, dir)
+      onSnapshot(await openWorkspace(workspacePath))
       await reloadLinks()
       setStatus(`已把「${link.name}」指向新位置。`)
     } catch (error) {

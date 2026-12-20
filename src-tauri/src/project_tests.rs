@@ -70,7 +70,8 @@ fn skills_seed_toggle_and_prompt_composition() {
     assert!(!skills.iter().find(|skill| skill.id == "更新台账").unwrap().enabled);
 
     skills::save_skill(ws.clone(), None, "庭后复盘".into(), "# 庭后复盘\n\n复盘庭审要点。".into()).unwrap();
-    let prompt = skills::compose_system_prompt(root, None, &[]).unwrap();
+    let selected = vec!["庭后复盘".to_string(), "更新台账".to_string()];
+    let prompt = skills::compose_system_prompt(root, None, &selected).unwrap();
     assert!(prompt.contains("庭后复盘"));
     assert!(!prompt.contains("更新台账"));
 
@@ -84,6 +85,7 @@ fn skills_seed_toggle_and_prompt_composition() {
     let key = created.upserted[0].path.clone().unwrap();
     let prompt = skills::compose_system_prompt(root, Some(&key), &[]).unwrap();
     assert!(prompt.contains("提示项目"));
+    assert!(!prompt.contains("庭后复盘"));
 
     skills::delete_skill(ws.clone(), "案情摘要".into()).unwrap();
     let skills = skills::list_skills(ws).unwrap();
@@ -423,4 +425,97 @@ fn index_template_shapes_new_project_body() {
     projects::reset_index_template(ws.clone()).unwrap();
     assert!(!root.join(".legalbiz/templates/index.md").exists());
     assert_eq!(projects::read_index_template(ws).unwrap(), projects::DEFAULT_INDEX_TEMPLATE);
+}
+
+#[test]
+fn invalid_or_duplicate_project_never_changes_files_or_registry() {
+    let vault = record_tests::Vault::new();
+    let root = &vault.0;
+    let ext = ExtDir::new("异常档案");
+    let path = ext.0.join("index.md");
+    let record = records::create(
+        root,
+        "litigation",
+        json!({"title":"原案"}).as_object().unwrap().clone(),
+        String::new(),
+    )
+    .unwrap()
+    .upserted
+    .remove(0);
+    for raw in [
+        "---\nclient_name: 甲\nbad: [\n---\n原文".into(),
+        "---\nid: broken\n".into(),
+        "---\nid: 123\nmodule: litigation\ntitle: 甲\n---\n正文".into(),
+        "---\nid: B\nmodule: client\ntitle: 客户\n---\n正文".into(),
+        format!(
+            "---\nid: {}\nmodule: litigation\ntitle: 同号\n---\n正文",
+            record.id
+        ),
+    ] {
+        fs::write(&path, &raw).unwrap();
+        assert!(projects::add_project_folder(
+            root.display().to_string(),
+            ext.0.display().to_string(),
+            "litigation".into(),
+            None
+        )
+        .is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), raw);
+        assert!(projects::load(root).unwrap().links.is_empty());
+        assert_consistent(root);
+    }
+}
+
+#[test]
+fn relocation_requires_original_identity_even_after_reopening() {
+    let vault = record_tests::Vault::new();
+    let root = &vault.0;
+    let ext = ExtDir::new("失联");
+    let other = ExtDir::new("错误位置");
+    add(root, &ext.0, "litigation");
+    let original = fs::read(ext.0.join("index.md")).unwrap();
+    fs::write(ext.0.join("index.md"), "---\nid: OTHER\nmodule: litigation\ntitle: 乙\n---\n内容").unwrap();
+    load_snapshot(root).unwrap();
+    assert!(projects::add_project_folder(root.display().to_string(), ext.0.display().to_string(), "litigation".into(), None).is_err());
+    drop(ext);
+    load_snapshot(root).unwrap();
+    for content in [
+        None,
+        Some("---\nid: OTHER\nmodule: litigation\ntitle: 乙\n---\n内容"),
+    ] {
+        if let Some(raw) = content {
+            fs::write(other.0.join("index.md"), raw).unwrap();
+        }
+        assert!(projects::relocate_project_link(
+            root.display().to_string(),
+            "p1".into(),
+            other.0.display().to_string()
+        )
+        .is_err());
+    }
+    fs::write(other.0.join("index.md"), original).unwrap();
+    projects::relocate_project_link(
+        root.display().to_string(),
+        "p1".into(),
+        other.0.display().to_string(),
+    )
+    .unwrap();
+    let snapshot = load_snapshot(root).unwrap();
+    assert_eq!(snapshot.records.len(), 1);
+    assert!(snapshot.diagnostics.is_empty());
+}
+
+#[test]
+fn first_prompt_seeds_skills_and_respects_disabled_selection() {
+    let vault = record_tests::Vault::new();
+    let name = "更新台账".to_string();
+    assert!(
+        skills::compose_system_prompt(&vault.0, None, &[name.clone()])
+            .unwrap()
+            .contains("技能：更新台账")
+    );
+    skills::toggle_skill(vault.0.display().to_string(), name.clone(), false).unwrap();
+    assert!(!skills::compose_system_prompt(&vault.0, None, &[name])
+        .unwrap()
+        .contains("技能：更新台账"));
 }

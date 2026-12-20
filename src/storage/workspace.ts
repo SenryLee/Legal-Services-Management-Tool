@@ -6,7 +6,7 @@ import {
   type WorkspaceConfig,
   type WorkspaceSnapshot,
 } from '../domain'
-import { eventRules, sourceField } from '../shared/calendar'
+import { eventRules, hearingStatus, sourceField } from '../shared/calendar'
 import { localIsoDate } from '../shared/date'
 import { isTauri, rememberWorkspace, safeParse } from './app-state'
 
@@ -37,12 +37,13 @@ export const appendLinkedCalendarEvents = (
     if (!date) continue
     const id = old?.id ?? demoId(snapshot, 'CAL', date.slice(0, 4))
     const eventTitle = field === 'next_task_due' && fields.next_task ? String(fields.next_task) : title + ' · ' + label
-    const status = old?.status ?? '待处理'
+    const forced = field === 'hearing_date' ? hearingStatus(fields.hearing_status) : undefined
+    const status = forced ?? (old?.fields.hearing_auto_status === old?.status ? '待处理' : old?.status ?? '待处理')
     snapshot.records.unshift({
-      id, module: 'calendar_event', title: eventTitle, status, date, body: old?.body ?? '由事项自动生成。',
+      id, revision: crypto.randomUUID(), module: 'calendar_event', title: eventTitle, status, date, body: old?.body ?? '由事项自动生成。',
       path: 'demo://calendar_event/' + id + '.md',
       fields: { ...old?.fields, id, module: 'calendar_event', title: eventTitle, event_type: kind,
-        related_matter: title, source_record_id: sourceId, source_field: field, status, date },
+        related_matter: title, source_record_id: sourceId, source_field: field, hearing_auto_status: forced, status, date },
     })
   }
 }
@@ -185,6 +186,7 @@ export const loadDemo = (path: string): WorkspaceSnapshot => {
 }
 
 export const saveDemo = (snapshot: WorkspaceSnapshot) => {
+  for (const record of snapshot.records) record.revision ??= crypto.randomUUID()
   localStorage.setItem(demoKey(snapshot.workspacePath), JSON.stringify(snapshot))
 }
 

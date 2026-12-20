@@ -1,3 +1,4 @@
+import { version } from '../../../package.json'
 import { Cpu, Database, Layers, Sparkles } from 'lucide-react'
 import { BrandLogo } from '../BrandLogo'
 
@@ -16,7 +17,7 @@ export default function AboutTab() {
           <BrandLogo size="lg" />
           <div>
             <h2>法律人业务管理系统</h2>
-            <p className="muted">本地 Markdown 工作区 · v0.4.0 · Liquid Glass Edition</p>
+            <p className="muted">本地 Markdown 工作区 · v{version} · Liquid Glass Edition</p>
           </div>
         </div>
         <ul className="info-list">

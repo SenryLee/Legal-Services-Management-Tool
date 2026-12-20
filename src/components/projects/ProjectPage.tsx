@@ -118,7 +118,8 @@ export default function ProjectPage(props: Props) {
   const [assistTab, setAssistTab] = useState<'chat' | 'draft'>('chat')
   const detailRequest = useRef(0)
 
-  const module = summary?.module as ModuleKey | undefined
+  const stale = dirty && (!summary || detail?.revision !== summary.revision || detail?.id !== summary.id)
+  const module = (dirty ? detail : summary)?.module as ModuleKey | undefined
   const definition = module ? snapshot.config.modules[module] : undefined
   const relationIndex = useMemo(() => buildRelationIndex(snapshot.records), [snapshot.records])
   const isLitigation = module === 'litigation'
@@ -131,6 +132,7 @@ export default function ProjectPage(props: Props) {
 
   useEffect(() => {
     const request = ++detailRequest.current
+    if (dirty) return
     if (!summary) {
       setDetail(null)
       return
@@ -150,7 +152,7 @@ export default function ProjectPage(props: Props) {
     }).catch(error => {
       if (request === detailRequest.current) setStatus(`读取项目档案失败：${friendlyError(error)}`)
     })
-  }, [summary, workspacePath, setStatus])
+  }, [summary, workspacePath, setStatus, dirty])
 
   useEffect(() => {
     setFiles(null)
@@ -205,7 +207,7 @@ export default function ProjectPage(props: Props) {
     }
   }
 
-  if (!summary || !definition || !module || !detail) {
+  if ((!summary && !dirty) || !definition || !module || !detail) {
     return <div className="project-page">
       <div className="empty-state">
         <Loader2 className="spinning" size={22} />
@@ -218,25 +220,25 @@ export default function ProjectPage(props: Props) {
   return <div className={'project-page' + (assistOpen ? ' with-assist' : '')}>
     <header className="pp-header">
       <div className="pp-heading">
-        <h2>{summary.title}</h2>
+        <h2>{detail.title}</h2>
         <span className="pp-meta">
-          {summary.id}
+          {detail.id}
           {external && <span className="tag tag-ext">工作区之外</span>}
           {!external && <span className="tag">工作区内</span>}
-          {isClosedStatus(summary.status) && <span className="tag">已结案</span>}
+          {isClosedStatus(detail.status) && <span className="tag">已结案</span>}
         </span>
       </div>
       <div className="pp-actions">
         <button type="button" className="ghost" onClick={() => onNavigate(module)}><Table2 size={15} />台账</button>
         <button type="button" className="ghost" onClick={() => setAttachments(true)}><Paperclip size={15} />附件</button>
         {isLitigation && (
-          <button type="button" className="ghost" onClick={() => setOrganizer(true)}><FolderKanban size={15} />整理卷宗</button>
+          <button type="button" className="ghost" disabled={dirty || saving} title={dirty ? "请先保存草稿" : undefined} onClick={() => setOrganizer(true)}><FolderKanban size={15} />整理卷宗</button>
         )}
         <button type="button" className="ghost" onClick={() => setAssistOpen(!assistOpen)}><Bot size={15} />助手</button>
-        <button type="button" className="ghost danger-hover" disabled={saving} onClick={remove}>
+        <button type="button" className="ghost danger-hover" disabled={saving || dirty} onClick={remove}>
           <Trash2 size={15} />{external ? '解除链接' : '删除'}
         </button>
-        <button type="button" className="primary" disabled={saving || !dirty} onClick={save}>
+        <button type="button" className="primary" disabled={saving || !dirty || stale} onClick={save}>
           {saving ? <Loader2 className="spinning" size={15} /> : <Save size={15} />}
           保存修改
         </button>
@@ -259,7 +261,13 @@ export default function ProjectPage(props: Props) {
       </aside>
 
       <section className="pp-record" aria-label="项目档案">
-        <div className="pp-record-scroll">
+        <div className="pp-record-scroll" inert={saving}>
+          {stale && <div className="pp-message" role="alert">
+            磁盘档案已更新或移走，草稿已保留。请先复制需要保留的修改。
+            {summary && <button type="button" onClick={async () => {
+              if (await confirmAction('放弃当前草稿并载入磁盘版本？')) setDirty(false)
+            }}>放弃草稿并重读</button>}
+          </div>}
           {message && <p className="pp-message" role="status">{message}</p>}
           <DynamicForm fields={definition.fields} value={form}
             onChange={(next) => { setForm(next); setDirty(true); setErrors({}); setMessage('') }}
@@ -290,7 +298,11 @@ export default function ProjectPage(props: Props) {
             <AssistantPane workspacePath={workspacePath} records={snapshot.records} projectPath={recordPath}
               aiReady={isAiReady(props.aiSettings)} onConfigureAi={props.onConfigureAi}
               onChanges={changes => onSnapshot(mergeChanges(snapshot, changes))}
-              onRefresh={async () => onSnapshot(await openWorkspace(workspacePath))}
+              onRefresh={async () => {
+                const next = await openWorkspace(workspacePath)
+                onSnapshot(next)
+                return next.records
+              }}
               setStatus={setStatus} className="pp-assistant" />
           ) : (
             <div className="empty-state">
@@ -312,6 +324,7 @@ export default function ProjectPage(props: Props) {
       <LitigationCaseOrganizer workspacePath={workspacePath} record={detail}
         onClose={() => setOrganizer(false)} setStatus={setStatus}
         onAfterExecute={async () => {
+          onSnapshot(await openWorkspace(workspacePath))
           setFiles(await listProjectFiles(workspacePath, recordPath))
         }} />
     )}

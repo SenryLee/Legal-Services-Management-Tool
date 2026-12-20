@@ -167,7 +167,7 @@ export default function AddProjectDialog({ snapshot, onApplied }: {
             className={module === value ? 'chosen' : ''}
             onClick={() => {
               setModule(value)
-              if (mode === 'create') setParentDir(defaultParent(workspacePath, value))
+              setParentDir(defaultParent(workspacePath, value))
             }}
           >
             {moduleLabel(value)}

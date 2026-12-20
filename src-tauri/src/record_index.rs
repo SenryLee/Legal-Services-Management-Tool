@@ -201,6 +201,11 @@ impl Index {
             }
             let path = link.path().join("index.md");
             if !path.is_file() {
+                self.diagnostics.push(WorkspaceDiagnostic {
+                    severity: "warning".into(),
+                    path: Some(key),
+                    message: format!("项目「{}」缺少 index.md，请重新定位。", link.name),
+                });
                 continue;
             }
             let current = stamp(&path);
@@ -234,6 +239,19 @@ impl Index {
                     }
                 }
             };
+            if link
+                .record_id
+                .as_ref()
+                .is_some_and(|id| *id != entry.record.id)
+                || link.module != entry.record.module
+            {
+                self.diagnostics.push(WorkspaceDiagnostic {
+                    severity: "warning".into(),
+                    path: Some(key),
+                    message: format!("项目「{}」编号或模块不符，未加载。", link.name),
+                });
+                continue;
+            }
             self.ids
                 .entry(entry.record.id.clone())
                 .or_default()
@@ -326,4 +344,9 @@ pub fn search_bodies(root: &Path, query: &str) -> AppResult<Vec<String>> {
             .map(|(path, _)| path.clone())
             .collect())
     })
+}
+
+/// 独立读取，避免吞掉前台尚未接收的增量变更。
+pub(crate) fn automation_snapshot(root: &Path) -> AppResult<WorkspaceSnapshot> {
+    Ok(Index::scan(root, None)?.snapshot())
 }

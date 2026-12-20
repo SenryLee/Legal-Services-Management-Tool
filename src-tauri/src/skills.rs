@@ -405,7 +405,7 @@ pub(crate) fn enabled_skill_ids(
             continue;
         }
         let take = if !selected.is_empty() {
-            selected.contains(&id)
+            selected.contains(&id) && !state.disabled.contains(&id)
         } else {
             only_enabled && !state.disabled.contains(&id)
         };
@@ -417,12 +417,13 @@ pub(crate) fn enabled_skill_ids(
     ids
 }
 
-/// 组装系统提示：基础约定 + 已启用（或本次点名）的技能 + 项目上下文。
+/// 仅将本次选中且仍启用的技能与项目上下文放入会话。
 pub(crate) fn compose_system_prompt(
     root: &std::path::Path,
     project_key: Option<&str>,
     selected_skills: &[String],
 ) -> AppResult<String> {
+    seed_builtin(root)?;
     let mut prompt = String::from(BASE_PROMPT);
     let state = load_state(root);
     let mut chosen: BTreeMap<String, String> = BTreeMap::new();
@@ -430,11 +431,7 @@ pub(crate) fn compose_system_prompt(
     if let Ok(entries) = fs::read_dir(&dir) {
         for entry in entries.flatten() {
             let id = entry.file_name().to_string_lossy().to_string();
-            if !selected_skills.is_empty() {
-                if !selected_skills.contains(&id) {
-                    continue;
-                }
-            } else if state.disabled.contains(&id) {
+            if !selected_skills.contains(&id) || state.disabled.contains(&id) {
                 continue;
             }
             let body = fs::read_to_string(entry.path().join("SKILL.md")).unwrap_or_default();

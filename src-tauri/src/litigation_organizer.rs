@@ -1,6 +1,7 @@
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -196,7 +197,7 @@ pub fn scan_litigation_case(
     record_path: String,
 ) -> AppResult<LitigationCaseScan> {
     let root = normalize_workspace_path_public(&workspace_path)?;
-    let case_root = resolve_litigation_case_root(&root, &record_path)?;
+    let case_root = checked_case_root(&root, &record_path)?;
     ensure_litigation_case_skeleton(&case_root, &Map::new())?;
 
     let previous = read_json_or_default::<Vec<CaseFileSnapshot>>(
@@ -256,7 +257,7 @@ pub fn read_litigation_case_file(
     file_path: String,
 ) -> AppResult<CaseFileContent> {
     let root = normalize_workspace_path_public(&workspace_path)?;
-    let case_root = resolve_litigation_case_root(&root, &record_path)?;
+    let case_root = checked_case_root(&root, &record_path)?;
     let target = safe_join_case(&case_root, &file_path)?;
     if !target.is_file() {
         return Err(format!("文件不存在：{}", file_path));
@@ -279,7 +280,7 @@ pub fn propose_litigation_case_plan(
     deep_texts: BTreeMap<String, String>,
 ) -> AppResult<LitigationCasePlan> {
     let root = normalize_workspace_path_public(&workspace_path)?;
-    let case_root = resolve_litigation_case_root(&root, &record_path)?;
+    let case_root = checked_case_root(&root, &record_path)?;
     ensure_litigation_case_skeleton(&case_root, &Map::new())?;
 
     let pending = read_json_or_default::<Vec<CasePendingFile>>(
@@ -298,6 +299,7 @@ pub fn propose_litigation_case_plan(
     ];
 
     for file in selected {
+        let digest = material_digest(&case_root, &file.relative_path)?;
         let report = analyze_case_file(
             &case_root,
             &file,
@@ -305,7 +307,11 @@ pub fn propose_litigation_case_plan(
             deep_analysis,
             deep_texts.get(&file.relative_path).map(String::as_str),
         )?;
+        let first = actions.len();
         append_actions_for_report(&mut actions, &report);
+        for action in &mut actions[first..] {
+            action.id = format!("{}:{}:{}", action.kind, digest, file.relative_path);
+        }
         reports.push(report);
     }
 
@@ -334,8 +340,25 @@ pub fn execute_litigation_case_actions(
     actions: Vec<CaseAction>,
 ) -> AppResult<LitigationCaseExecutionResult> {
     let root = normalize_workspace_path_public(&workspace_path)?;
-    let case_root = resolve_litigation_case_root(&root, &record_path)?;
+    let case_root = checked_case_root(&root, &record_path)?;
     ensure_litigation_case_skeleton(&case_root, &Map::new())?;
+    let mut checked = BTreeMap::new();
+    for action in &actions {
+        let mut parts = action.id.splitn(3, ':');
+        let (Some(kind), Some(digest), Some(path)) = (parts.next(), parts.next(), parts.next())
+        else {
+            return Err("整理方案已过期，请重新扫描。".into());
+        };
+        if !checked.contains_key(path) {
+            checked.insert(path, material_digest(&case_root, path)?);
+        }
+        if kind != action.kind
+            || digest != checked[path]
+            || action.source_path.as_deref().is_some_and(|p| p != path)
+        {
+            return Err(format!("材料已变化，请重新扫描：{path}"));
+        }
+    }
     write_json(
         &case_root.join(".case-meta").join("confirmed-actions.json"),
         &actions,
@@ -382,6 +405,23 @@ pub fn execute_litigation_case_actions(
         log_path: relative_path(&case_root, &case_root.join("07归档区").join("整理日志.md")),
         snapshot,
     })
+}
+
+fn checked_case_root(root: &Path, key: &str) -> AppResult<PathBuf> {
+    if crate::workspace::read_record(root, key)?.module != "litigation" {
+        return Err("仅诉讼项目可以整理卷宗。".into());
+    }
+    resolve_litigation_case_root(root, key)
+}
+
+fn material_digest(case_root: &Path, relative: &str) -> AppResult<String> {
+    let path = safe_join_case(case_root, relative)?;
+    if should_ignore_case_file(case_root, &path) || !path.is_file() {
+        return Err(format!("材料已移动或属于系统文件：{relative}"));
+    }
+    let mut hash = Sha256::new();
+    std::io::copy(&mut fs::File::open(path).map_err(stringify)?, &mut hash).map_err(stringify)?;
+    Ok(format!("{:x}", hash.finalize()))
 }
 
 pub(crate) fn resolve_litigation_case_root(root: &Path, record_path: &str) -> AppResult<PathBuf> {
@@ -486,7 +526,15 @@ fn modified_secs(metadata: &fs::Metadata) -> i64 {
 
 fn should_ignore_case_file(case_root: &Path, path: &Path) -> bool {
     let segments = relative_segments(case_root, path);
-    if segments.is_empty() || segments.iter().any(|part| part.starts_with('.')) {
+    if segments.is_empty()
+        || segments.iter().any(|part| {
+            part.starts_with('.')
+                || matches!(
+                    part.to_ascii_lowercase().as_str(),
+                    "notes" | "attachments" | "drafts" | "events"
+                )
+        })
+    {
         return true;
     }
     let parts = segments.iter().map(String::as_str).collect::<Vec<_>>();
@@ -702,10 +750,7 @@ fn append_actions_for_report(actions: &mut Vec<CaseAction>, report: &CaseAnalysi
         target_dir,
         sanitize_path_segment(&report.suggested_filename)
     );
-    let base_id = sanitize_path_segment(&report.file_path)
-        .chars()
-        .take(32)
-        .collect::<String>();
+    let base_id = &report.file_path;
     actions.push(CaseAction {
         id: format!("mkdir-{}", base_id),
         kind: "create_directory".into(),
@@ -808,6 +853,9 @@ fn execute_case_action(case_root: &Path, action: &CaseAction) -> Result<String, 
             let mut target = safe_join_case(case_root, target)?;
             if target.exists() {
                 target = dedupe_path(&target);
+                if target.exists() {
+                    return Err("同名文件过多，未覆盖原件。".into());
+                }
             }
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent).map_err(stringify)?;
@@ -1065,7 +1113,7 @@ fn safe_join_case(case_root: &Path, relative: &str) -> AppResult<PathBuf> {
     {
         return Err("只能访问案件目录内的相对路径。".into());
     }
-    Ok(case_root.join(path))
+    safe_join_relative(case_root, relative)
 }
 
 fn relative_path(root: &Path, path: &Path) -> String {

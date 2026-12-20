@@ -11,7 +11,7 @@ const hasPotentialSearchInput = (...values: string[]): boolean => {
 }
 
 const severityText: Record<AnnotatedConflictHit['severity'], string> = {
-  block: '阻断',
+  block: '重点核查',
   warn: '提醒',
   candidate: '候选',
 }
@@ -64,7 +64,7 @@ export default function ConflictAnalyzer({
     return (
       <div className="conflict-clear">
         <ShieldCheck size={16} />
-        <span>未发现阻断、提醒或候选匹配。仍建议结合人工判断后留痕。</span>
+        <span>未发现名称匹配。仍建议结合人工判断后留痕。</span>
       </div>
     )
   }
@@ -72,8 +72,8 @@ export default function ConflictAnalyzer({
   const groups = [
     {
       severity: 'block' as const,
-      title: '阻断风险',
-      hint: '相对方或拟委托人与现有客户、历史相对方直接相关，优先处理。',
+      title: '重点核查',
+      hint: '相对方与在服客户同名，请优先核实是否同一主体。',
     },
     {
       severity: 'warn' as const,
@@ -117,7 +117,7 @@ export default function ConflictAnalyzer({
         )
       })}
       <div className="conflict-tip">
-        当前为本地前端关键词匹配：先看阻断，再看提醒，候选匹配只作为补充线索。
+        本地名称匹配只提供核查线索，请另行记录人工结论。
       </div>
     </div>
   )

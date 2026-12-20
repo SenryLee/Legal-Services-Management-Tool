@@ -382,6 +382,22 @@ fn reconcile_events(
                 format!("由事项 {} 自动生成的{}日程。", source.id, label),
             )
         };
+        if key == "hearing_date" {
+            let forced = match source.fields.get("hearing_status").and_then(Value::as_str) {
+                Some("取消") => Some("已取消"),
+                Some("延期") => Some("已延期"),
+                Some("已开庭") => Some("已完成"),
+                _ => None,
+            };
+            if let Some(status) = forced {
+                fields.insert("hearing_auto_status".into(), status.into());
+                fields.insert("status".into(), status.into());
+            } else if let Some(previous) = fields.remove("hearing_auto_status") {
+                if fields.get("status") == Some(&previous) {
+                    fields.insert("status".into(), "待处理".into());
+                }
+            }
+        }
         fields.insert("source_record_id".into(), source.id.clone().into());
         fields.insert("source_field".into(), key.into());
         fields.insert("matter_id".into(), source.id.clone().into());
@@ -428,11 +444,134 @@ fn prepare_recovery(
     .map(Some)
 }
 
-fn persist(root: &Path, index: &mut Index, main: Write) -> AppResult<RecordChanges> {
+fn persist(
+    root: &Path,
+    index: &mut Index,
+    main: Write,
+    undo: Option<&str>,
+) -> AppResult<RecordChanges> {
     let mut writes = Vec::new();
     let mut retired = Vec::new();
     reconcile_events(root, index, &main.record, &mut writes, &mut retired)?;
     writes.insert(0, main);
+    if let Some(token) = undo {
+        let path = undo_path(root, token)?;
+        let mut entries = Vec::new();
+        for w in &writes {
+            entries.push(UndoFile {
+                path: w.record.path.clone().unwrap(),
+                before: w.previous.clone(),
+                after: w.record.revision.clone(),
+            });
+        }
+        for event in &retired {
+            let key = event.path.as_deref().unwrap();
+            if resolve_attachments_dir(root, key)?.exists() {
+                return Err("自动日程带有附件目录，请手动核对后改期。".into());
+            }
+            let raw = fs::read_to_string(safe_join_relative(root, key)?).map_err(stringify)?;
+            entries.push(UndoFile {
+                path: key.into(),
+                before: Some(raw),
+                after: None,
+            });
+        }
+        write_json(&path, &entries)?;
+        let result = commit_batch(root, index, writes, retired);
+        if result.is_err() {
+            let _ = fs::remove_file(path);
+        } else {
+            index.require_snapshot = true;
+        }
+        return result;
+    }
+    commit_batch(root, index, writes, retired)
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct UndoFile {
+    path: String,
+    before: Option<String>,
+    after: Option<String>,
+}
+
+fn undo_path(root: &Path, token: &str) -> AppResult<PathBuf> {
+    if !token.starts_with("s-")
+        || !token
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == '-' || c == 's')
+    {
+        return Err("无效的助手撤销凭证。".into());
+    }
+    safe_join_relative(root, &format!(".legalbiz/undo/assistant/{token}.json"))
+}
+
+#[tauri::command]
+pub fn undo_assistant(workspace_path: String, token: String) -> AppResult<RecordChanges> {
+    let root = crate::normalize_workspace_path_public(&workspace_path)?;
+    let receipt = undo_path(&root, &token)?;
+    write_locked(&root, |index| {
+        let files: Vec<UndoFile> =
+            serde_json::from_slice(&fs::read(&receipt).map_err(stringify)?).map_err(stringify)?;
+        let mut writes = Vec::new();
+        let mut retired = Vec::new();
+        for file in files {
+            let target = safe_join_relative(&root, &file.path)?;
+            let current = file
+                .after
+                .as_deref()
+                .map(|rev| existing(&root, index, &file.path, Some(rev)))
+                .transpose()?;
+            if let Some(content) = file.before {
+                let record = parse_record(&root, &target, &content, &file.path)?;
+                if let Some(c) = &current {
+                    if c.id != record.id || c.module != record.module {
+                        return Err("原记录身份已改变。".into());
+                    }
+                } else if record.module != "calendar_event"
+                    || !crate::workspace::is_standard_record_path(&root, &target)
+                    || index.contains(&record.id)
+                {
+                    return Err("原日程无法安全还原。".into());
+                }
+                let previous = current
+                    .map(|_| fs::read_to_string(&target).map_err(stringify))
+                    .transpose()?;
+                if let Some(raw) = &previous {
+                    if parse_record(&root, &target, raw, &file.path)?.revision != file.after {
+                        return Err("记录已变化。".into());
+                    }
+                }
+                writes.push(Write {
+                    target,
+                    content,
+                    previous,
+                    record,
+                });
+            } else if let Some(c) = current {
+                if c.module != "calendar_event"
+                    || resolve_attachments_dir(&root, &file.path)?.exists()
+                {
+                    return Err("日程已有关联资料，无法直接撤销。".into());
+                }
+                retired.push(c);
+            }
+        }
+        if writes.is_empty() {
+            return Err("撤销凭证为空。".into());
+        }
+        let changes = commit_batch(&root, index, writes, retired)?;
+        let _ = fs::remove_file(receipt);
+        Ok(changes)
+    })
+}
+
+fn commit_batch(
+    root: &Path,
+    index: &mut Index,
+    writes: Vec<Write>,
+    retired: Vec<RecordSummary>,
+) -> AppResult<RecordChanges> {
     for write in &writes {
         fs::create_dir_all(write.target.parent().unwrap()).map_err(stringify)?;
     }
@@ -520,7 +659,7 @@ pub(crate) fn create_at(
                 fs::create_dir_all(parent.join(dir)).map_err(stringify)?;
             }
         }
-        persist(root, index, main)
+        persist(root, index, main, None)
     })
 }
 
@@ -539,9 +678,21 @@ pub fn update(
     root: &Path,
     path: &str,
     module: &str,
+    fields: Map<String, Value>,
+    body: String,
+    revision: Option<&str>,
+) -> AppResult<RecordChanges> {
+    update_with_undo(root, path, module, fields, body, revision, None)
+}
+
+pub(crate) fn update_with_undo(
+    root: &Path,
+    path: &str,
+    module: &str,
     mut fields: Map<String, Value>,
     body: String,
     revision: Option<&str>,
+    undo: Option<&str>,
 ) -> AppResult<RecordChanges> {
     write_locked(root, |index| {
         let old = existing(root, index, path, revision)?;
@@ -585,13 +736,37 @@ pub fn update(
             &body,
             Some(&old),
         )?;
-        persist(root, index, main)
+        persist(root, index, main, undo)
     })
 }
 
 pub fn delete(root: &Path, path: &str, revision: Option<&str>) -> AppResult<RecordChanges> {
     write_locked(root, |index| {
         let source = existing(root, index, path, revision)?;
+        if source.module == "service_contract" {
+            let invoices: Vec<_> = index
+                .records()
+                .filter(|r| {
+                    r.module == "invoice"
+                        && (r.fields.get("contract_id").and_then(Value::as_str) == Some(&source.id)
+                            || (r
+                                .fields
+                                .get("contract_id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .is_empty()
+                                && r.fields.get("contract_title").and_then(Value::as_str)
+                                    == Some(&source.title)))
+                })
+                .map(|r| format!("{}（{}）", r.title, r.id))
+                .collect();
+            if !invoices.is_empty() {
+                return Err(format!(
+                    "合同仍有关联开票记录，请先核对并解除或变更关联：{}",
+                    invoices.join("、")
+                ));
+            }
+        }
         // 工作区外的登记项目：只解除链接，文件夹与文件原地保留。
         if crate::projects::is_link_key(source.path.as_deref().unwrap_or("")) {
             let link_id = source

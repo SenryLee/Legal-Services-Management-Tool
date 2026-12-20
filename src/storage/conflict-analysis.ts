@@ -1,12 +1,6 @@
 import type { ConflictHit, ModuleKey, RecordSummary } from '../domain'
 
-// ---------------------------------------------------------------------------
-// 利冲分析：聚焦"现有客户"语义
-// 1) 拟接案的相对方与现有客户重名 → 阻断（不能接案）
-// 2) 拟接案的关联方与现有客户重名 → 提醒核查
-// 3) 拟委托人是现有客户的历史相对方 / 在已有事项中是相对方 → 阻断或提醒
-// ---------------------------------------------------------------------------
-
+// 名称命中仅用于提示核查，人工结论独立保存。
 export interface ConflictCandidate {
   proposedClient?: string
   opposingParties?: string[]
@@ -144,14 +138,16 @@ export const analyzeClientConflicts = (
   ) => {
     const match = matchConflictText(matchedValue, query)
     if (!match) return
+    const status = String(record.status || record.fields.status || '未标注')
+    const priority = match.strength === 'exact' && record.module === 'client' && status === '在服' && matchedField === 'name'
     push({
       id: record.id,
       module: record.module,
       title: record.title,
       matchedField,
       matchedValue,
-      reason,
-      severity,
+      reason: reason + '（记录状态：' + status + '）',
+      severity: severity === 'block' && !priority ? 'warn' : severity,
       score: baseScore + match.score,
       matchQuery: query,
       matchStrength: match.strength,
@@ -164,10 +160,10 @@ export const analyzeClientConflicts = (
     for (const client of clients) {
       const name = String(client.fields.name ?? client.title ?? '')
       pushMatch(client, opp, '相对方', 'name', name, 'block',
-        `相对方「${opp}」与现有客户「${client.title}」匹配，建议拒绝接案。`, 80)
+        `相对方「${opp}」与客户档案「${client.title}」匹配，请人工核对主体身份和委托关系。`, 80)
       const relatedParties = String(client.fields.related_parties ?? '')
       pushMatch(client, opp, '相对方', 'related_parties', relatedParties, 'block',
-        `相对方「${opp}」出现在现有客户「${client.title}」的关联方列表中。`, 68)
+        `相对方「${opp}」出现在客户档案「${client.title}」的关联方列表中。`, 68)
     }
   }
 
@@ -176,10 +172,10 @@ export const analyzeClientConflicts = (
     for (const client of clients) {
       const name = String(client.fields.name ?? client.title ?? '')
       pushMatch(client, rel, '关联方', 'name', name, 'warn',
-        `拟接案的关联方「${rel}」与现有客户「${client.title}」匹配，需进一步核查关系。`, 70)
+        `拟接案的关联方「${rel}」与客户档案「${client.title}」匹配，需进一步核查关系。`, 70)
       const relatedParties = String(client.fields.related_parties ?? '')
       pushMatch(client, rel, '关联方', 'related_parties', relatedParties, 'warn',
-        `拟接案的关联方「${rel}」出现在现有客户「${client.title}」的关联方列表中。`, 52)
+        `拟接案的关联方「${rel}」出现在客户档案「${client.title}」的关联方列表中。`, 52)
     }
   }
 
@@ -188,13 +184,13 @@ export const analyzeClientConflicts = (
     for (const client of clients) {
       const opps = String(client.fields.opponents ?? '')
       pushMatch(client, proposed, '拟委托人', 'opponents', opps, 'block',
-        `拟委托人「${proposed}」是现有客户「${client.title}」的历史相对方。`, 78)
+        `拟委托人「${proposed}」是客户档案「${client.title}」的历史相对方。`, 78)
       const name = String(client.fields.name ?? client.title ?? '')
       pushMatch(client, proposed, '拟委托人', 'name', name, 'candidate',
-        `拟委托人「${proposed}」疑似匹配现有客户「${client.title}」，可直接查看既有客户信息。`, 34)
+        `拟委托人「${proposed}」疑似匹配客户档案「${client.title}」，可直接查看既有客户信息。`, 34)
       const relatedParties = String(client.fields.related_parties ?? '')
       pushMatch(client, proposed, '拟委托人', 'related_parties', relatedParties, 'warn',
-        `拟委托人「${proposed}」出现在现有客户「${client.title}」的关联方列表中，建议核查是否存在关系冲突。`, 50)
+        `拟委托人「${proposed}」出现在客户档案「${client.title}」的关联方列表中，建议核查是否存在关系冲突。`, 50)
     }
     for (const matter of matters) {
       const opp = String(matter.fields.opposing_parties ?? '')

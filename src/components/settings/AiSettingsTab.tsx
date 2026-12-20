@@ -1,34 +1,33 @@
-import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Eye, Loader2, Save } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { AlertTriangle, CheckCircle2, Eye, EyeOff, KeyRound, Loader2, X } from 'lucide-react'
 import type { AiProvider, AISettings, ModuleKey, WorkspaceSnapshot } from '../../domain'
 import { MODULE_ORDER, PROVIDER_PRESETS } from '../../domain'
-import { aiTestConnection, DEFAULT_AI_SYSTEM_PROMPT, isAiReady, saveAiSettings } from '../../storage'
+import { aiTestConnection, DEFAULT_AI_SYSTEM_PROMPT, isAiReady, isTauri, saveAiSettings } from '../../storage'
 import { confirmAction, friendlyError } from '../../shared/utils'
+import { hasSavedAiKey } from '../../storage/ai'
 import PromptPreview from './PromptPreview'
 
-function isPresetBase(provider: AiProvider, value: string): boolean {
-  const preset = PROVIDER_PRESETS[provider]
-  return preset ? value.trim() === preset.baseUrl : false
-}
-
-function isPresetModel(provider: AiProvider, value: string): boolean {
-  const preset = PROVIDER_PRESETS[provider]
-  return preset ? value.trim() === preset.model : false
-}
+const endpoint = (settings: AISettings) =>
+  (settings.baseUrl.trim() || (settings.provider === 'custom' ? '' : PROVIDER_PRESETS[settings.provider].baseUrl))
+    .replace(/\/+$/, '')
 
 export default function AiSettingsTab({
   settings,
+  onClose,
   onChange,
   setStatus,
   config,
 }: {
   settings: AISettings
+  onClose?: () => void
   onChange: (next: AISettings) => void
   setStatus: (status: string) => void
   config: WorkspaceSnapshot['config']
 }) {
   const [draft, setDraft] = useState<AISettings>(settings)
-  const [testing, setTesting] = useState(false)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [visible, setVisible] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null)
   const [previewModule, setPreviewModule] = useState<ModuleKey>('litigation')
   const [previewSampleText, setPreviewSampleText] = useState(
@@ -38,266 +37,242 @@ export default function AiSettingsTab({
   const [previewOpen, setPreviewOpen] = useState(false)
 
   useEffect(() => {
-    setDraft(settings)
-  }, [settings])
+    const modal = dialog.current
+    modal?.showModal()
+    modal?.querySelector<HTMLInputElement>('#ai-secret')?.focus()
+    return () => modal?.close()
+  }, [])
 
-  const preset = PROVIDER_PRESETS[draft.provider] ?? PROVIDER_PRESETS.openai
+  const preset = PROVIDER_PRESETS[draft.provider]
+  const desktop = isTauri()
+  const custom = draft.provider === 'custom'
+  const url = endpoint(draft)
+  const current = draft.provider === settings.provider && url === endpoint(settings)
+  const [stored, setStored] = useState<{ provider: AiProvider; url: string; found: boolean }>()
+  const savedKey = current ? settings.enabled :
+    stored?.provider === draft.provider && stored.url === url && stored.found
+  const ready = desktop && Boolean(draft.apiKey.trim() || savedKey) &&
+    Boolean(url && (!custom || draft.model.trim()))
+  const oldModel = draft.provider === 'deepseek' && url === preset.baseUrl &&
+    ['deepseek-chat', 'deepseek-reasoner'].includes(draft.model.trim())
+
+  useEffect(() => {
+    if (!desktop || current || !url) return
+    let active = true
+    const provider = draft.provider
+    const timer = setTimeout(() => {
+      hasSavedAiKey(provider, url).then(found => {
+        if (active) setStored({ provider, url, found })
+      }).catch(error => {
+        if (active) setTestResult({ ok: false, message: friendlyError(error) })
+      })
+    }, 250)
+    return () => { active = false; clearTimeout(timer) }
+  }, [current, desktop, draft.provider, url])
 
   const update = (patch: Partial<AISettings>) => {
     setDraft({ ...draft, ...patch })
-  }
-
-  const handleProvider = (provider: AiProvider) => {
-    if (provider === draft.provider) return
-    const next: AISettings = {
-      ...draft,
-      apiKey: '',
-      enabled: false,
-      provider,
-      baseUrl: !draft.baseUrl || isPresetBase(draft.provider, draft.baseUrl) ? '' : draft.baseUrl,
-      model: !draft.model || isPresetModel(draft.provider, draft.model) ? '' : draft.model,
-    }
-    setDraft(next)
-  }
-
-  const handleSave = async (clearKey = false) => {
-    try {
-      const saved = await saveAiSettings(draft, clearKey)
-      setDraft(saved)
-      onChange(saved)
-      setStatus(clearKey ? '已删除当前服务的系统凭据。' : 'AI 配置已保存。')
-    } catch (error) {
-      setStatus(`保存失败：${friendlyError(error)}`)
-    }
-  }
-
-  const handleTest = async () => {
-    setTesting(true)
     setTestResult(null)
-    try {
-      const result = await aiTestConnection(draft)
-      setTestResult({
-        ok: true,
-        message: `连通成功：${result.provider}/${result.model}，耗时 ${result.latencyMs}ms。响应：${result.content.slice(0, 60)}`,
-      })
-    } catch (error) {
-      setTestResult({ ok: false, message: friendlyError(error) })
-    } finally {
-      setTesting(false)
-    }
   }
 
-  return (
-    <div className="settings-grid">
-      <section className="panel">
-        <div className="section-title">
-          <h2>AI 接口</h2>
-          <span>支持 OpenAI / DeepSeek / Claude / 豆包(火山方舟) / 任意 OpenAI 兼容</span>
+  const selectProvider = (provider: AiProvider) => {
+    setVisible(false)
+    update({
+      provider, apiKey: '', enabled: false,
+      baseUrl: provider === settings.provider ? settings.baseUrl : '',
+      model: provider === settings.provider ? settings.model : '',
+    })
+  }
+
+  const submit = async (action: 'verify' | 'save' | 'delete') => {
+    if (busy || !desktop || (action !== 'delete' && !ready)) return
+    if (action === 'delete' && !await confirmAction('确定删除当前服务的 API Key？所有工作区将停用此连接。')) return
+    setBusy(true)
+    setVisible(false)
+    setTestResult(null)
+    const value = action === 'delete' ? settings : {
+      ...draft, apiKey: draft.apiKey.trim(), model: draft.model.trim(), baseUrl: draft.baseUrl.trim(),
+    }
+    let stage = action === 'verify' ? '连接测试' : '保存'
+    try {
+      const result = action === 'verify' ? await aiTestConnection(value) : null
+      if (result && !result.content.trim()) throw new Error('模型没有返回文字，请检查模型名称和输出限制。')
+      stage = '保存'
+      const saved = await saveAiSettings(value, action === 'delete')
+      setDraft(saved)
+      setStored(undefined)
+      onChange(saved)
+      const message = action === 'delete' ? '已删除当前服务的密钥。' :
+        result ? '连接成功，已保存 ' + result.model + '（' + result.latencyMs + ' ms）。' : '配置已保存，尚未测试连接。'
+      setStatus(message)
+      setTestResult({ ok: true, message })
+      if (action !== 'delete') onClose?.()
+    } catch (error) {
+      const text = friendlyError(error)
+      const detail = value.apiKey ? text.replaceAll(value.apiKey, '***') : text
+      setTestResult({ ok: false, message: stage + '失败，' + detail })
+    } finally { setBusy(false) }
+  }
+
+  const content = (
+    <form className="panel ai-setup" onSubmit={event => { event.preventDefault(); void submit('verify') }}>
+      <div className="section-title">
+        <h2><KeyRound size={18}/> AI 配置</h2>
+        {onClose && <button type="button" aria-label="关闭 AI 配置" className="ghost icon-ctl-sm" disabled={busy} onClick={onClose}><X size={17}/></button>}
+      </div>
+      <p className="ai-scope">
+        {desktop ? '工作台、项目助手、台账、收件箱、文书和定时任务共用此连接。' : '浏览器仅供演示，请在桌面应用中配置密钥。'}
+      </p>
+      <fieldset disabled={busy} className="ai-fields">
+        <div className="ai-target">
+          <label className="field">
+            <span>服务商</span>
+            <select value={draft.provider} onChange={event => selectProvider(event.target.value as AiProvider)}>
+              {(Object.keys(PROVIDER_PRESETS) as AiProvider[]).map(key =>
+                <option key={key} value={key}>{PROVIDER_PRESETS[key].label}</option>)}
+            </select>
+          </label>
+          <label className="field">
+            <span>模型名称{draft.provider === 'doubao' ? ' / 接入点 ID' : !custom && !draft.model && '（默认）'}</span>
+            <input value={draft.model} placeholder={preset.model} spellCheck={false}
+              onChange={event => update({ model: event.target.value })}/>
+          </label>
         </div>
-
-        <p className="muted setup-hint">
-          只要填写并保存 API Key，AI 助手即视为已启用。
-          {isAiReady(draft) ? (
-            <strong className="ready-badge"> 当前：已启用</strong>
-          ) : (
-            <strong className="ready-badge off"> 当前：未启用（请填 API Key）</strong>
-          )}
-        </p>
-
+        {oldModel && <div className="ai-legacy">当前使用旧版模型名称。
+          <button type="button" onClick={() => update({ model: preset.model })}>改用 {preset.model}</button>
+        </div>}
         <label className="field">
-          <span>提供商</span>
-          <div className="provider-pills">
-            {(Object.keys(PROVIDER_PRESETS) as AiProvider[]).map((key) => (
-              <button
-                key={key}
-                type="button"
-                className={draft.provider === key ? 'active' : ''}
-                onClick={() => handleProvider(key)}
-              >
-                {PROVIDER_PRESETS[key].label}
-              </button>
-            ))}
+          <span>接口地址{custom ? '（Base URL）' : !draft.baseUrl && '（默认）'}</span>
+          <input type="url" value={draft.baseUrl} placeholder={preset.baseUrl} spellCheck={false}
+            onChange={event => update({ baseUrl: event.target.value })}/>
+        </label>
+        <div className="field">
+          <label htmlFor="ai-secret">API Key {savedKey && <small className="ready-badge">已保存，留空沿用</small>}</label>
+          <div className="ai-secret">
+            <input id="ai-secret" type={visible ? 'text' : 'password'} value={draft.apiKey}
+              disabled={!desktop} autoComplete="off" spellCheck={false} autoCapitalize="none"
+              placeholder={!desktop ? '请使用桌面应用' : savedKey ? '输入新密钥可替换' : '粘贴 ' + preset.label + ' 的密钥'}
+              onChange={event => update({ apiKey: event.target.value })}/>
+            <button className="ghost" type="button" disabled={!draft.apiKey} aria-label={visible ? '隐藏密钥' : '显示密钥'}
+              onClick={() => setVisible(!visible)}>{visible ? <EyeOff size={16}/> : <Eye size={16}/>}</button>
           </div>
-        </label>
-        <p className="muted preset-help">{preset.help}</p>
-
-        <label className="field">
-          <span>API Key</span>
-          <input
-            type="password"
-            value={draft.apiKey}
-            onChange={(event) => update({ apiKey: event.target.value })}
-            placeholder={draft.enabled ? '已安全保存，留空沿用，输入新密钥替换' :
-              draft.provider === 'anthropic' ? 'sk-ant-...' : draft.provider === 'deepseek' ? 'sk-...' : 'sk-...'
-            }
-            spellCheck={false}
-          />
-        </label>
-
-        <label className="field">
-          <span>Base URL</span>
-          <input
-            value={draft.baseUrl}
-            onChange={(event) => update({ baseUrl: event.target.value, enabled: false })}
-            placeholder={preset.baseUrl}
-            spellCheck={false}
-          />
-        </label>
-
-        <label className="field">
-          <span>Model</span>
-          <input
-            value={draft.model}
-            onChange={(event) => update({ model: event.target.value })}
-            placeholder={preset.model}
-            spellCheck={false}
-          />
-        </label>
-
-        <div className="field-row">
-          <label className="field">
-            <span>Temperature</span>
-            <input
-              type="number"
-              min={0}
-              max={2}
-              step={0.1}
-              value={draft.temperature ?? 0.2}
-              onChange={(event) => update({ temperature: Number(event.target.value) })}
-            />
-          </label>
-          <label className="field">
-            <span>Max tokens</span>
-            <input
-              type="number"
-              min={256}
-              max={32000}
-              step={128}
-              value={draft.maxTokens ?? 2048}
-              onChange={(event) => update({ maxTokens: Number(event.target.value) })}
-            />
-          </label>
-          <label className="field">
-            <span>超时（秒）</span>
-            <input
-              type="number"
-              min={5}
-              max={600}
-              step={5}
-              value={draft.timeoutSeconds ?? 60}
-              onChange={(event) => update({ timeoutSeconds: Number(event.target.value) })}
-            />
-          </label>
+          {desktop && <small className="muted">密钥由系统凭据库保管。连接测试只发送固定测试文字，不发送案件资料。</small>}
         </div>
-
-        <label className="field full">
-          <span>系统提示词（留空则使用默认）</span>
-          <textarea
-            rows={9}
-            value={draft.systemPrompt}
-            onChange={(event) => update({ systemPrompt: event.target.value })}
-            placeholder={DEFAULT_AI_SYSTEM_PROMPT}
-          />
-          <small className="muted">
-            <strong>系统提示词 = 通用工作规则</strong>，对所有模块共用。
-            <strong>当前模块的字段 schema</strong>（key / type / options / required）
-            会在每次调用时<strong>动态拼到 user message</strong>，所以这里不需要枚举字段。
-            点下方"预览实际发送内容"按钮可看到任意模块的拼接结果。
-          </small>
-        </label>
-
-        <details className="prompt-preview" open={previewOpen}>
-          <summary onClick={(event) => { event.preventDefault(); setPreviewOpen((v) => !v) }}>
-            <Eye size={14} /> 预览实际发送内容（按模块拼接）
-          </summary>
-          <div className="prompt-preview-body">
-            <div className="field-row">
-              <label className="field">
-                <span>模块</span>
-                <select
-                  value={previewModule}
-                  onChange={(event) => setPreviewModule(event.target.value as ModuleKey)}
-                >
-                  {MODULE_ORDER.map((key) => (
-                    <option key={key} value={key}>
-                      {config.modules[key].label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="field" style={{ gridColumn: 'span 2' }}>
-                <span>补充指引（可选，模拟 AI 助手里的输入）</span>
-                <input
-                  value={previewCustomPrompt}
-                  onChange={(event) => setPreviewCustomPrompt(event.target.value)}
-                  placeholder={'例如：把"乙方"作为客户、"甲方"作为相对方'}
-                />
-              </label>
-            </div>
-            <label className="field full">
-              <span>示例文本</span>
-              <textarea
-                rows={3}
-                value={previewSampleText}
-                onChange={(event) => setPreviewSampleText(event.target.value)}
+        {testResult && <div className={'test-banner ' + (testResult.ok ? 'ok' : 'fail')} role={testResult.ok ? 'status' : 'alert'}>
+          {testResult.ok ? <CheckCircle2 size={16}/> : <AlertTriangle size={16}/>} {testResult.message}
+        </div>}
+        <div className="button-row end">
+          {current && isAiReady(settings) && <button className="ghost" type="button" onClick={() => void submit('delete')}>删除密钥</button>}
+          <button type="button" disabled={!ready} onClick={() => void submit('save')}>仅保存</button>
+          <button type="submit" className="primary" disabled={!ready}>
+            {busy ? <Loader2 className="spinning" size={15}/> : <CheckCircle2 size={15}/>}
+            {busy ? '处理中…' : '测试并保存'}
+          </button>
+        </div>
+        <details className="ai-advanced">
+          <summary>高级设置与提示词</summary>
+          <p className="muted">{preset.help}</p>
+          <div className="field-row">
+            <label className="field">
+              <span>Temperature</span>
+              <input
+                type="number"
+                min={0}
+                max={2}
+                step={0.1}
+                value={draft.temperature ?? 0.2}
+                onChange={(event) => update({ temperature: Number(event.target.value) })}
               />
             </label>
-            <PromptPreview
-              text={previewSampleText}
-              targetModule={previewModule}
-              config={config}
-              settings={draft}
-              customPrompt={previewCustomPrompt}
+            <label className="field">
+              <span>Max tokens</span>
+              <input
+                type="number"
+                min={256}
+                max={32000}
+                step={128}
+                value={draft.maxTokens ?? 2048}
+                onChange={(event) => update({ maxTokens: Number(event.target.value) })}
+              />
+            </label>
+            <label className="field">
+              <span>超时（秒）</span>
+              <input
+                type="number"
+                min={5}
+                max={600}
+                step={5}
+                value={draft.timeoutSeconds ?? 60}
+                onChange={(event) => update({ timeoutSeconds: Number(event.target.value) })}
+              />
+            </label>
+          </div>
+
+          <label className="field full">
+            <span>字段提取提示词（留空使用默认值）</span>
+            <textarea
+              rows={9}
+              value={draft.systemPrompt}
+              onChange={(event) => update({ systemPrompt: event.target.value })}
+              placeholder={DEFAULT_AI_SYSTEM_PROMPT}
             />
-          </div>
+            <small className="muted">
+              按业务模块自动附上字段定义，可在下方预览发送内容。
+            </small>
+          </label>
+
+          <details className="prompt-preview" open={previewOpen}>
+            <summary onClick={(event) => { event.preventDefault(); setPreviewOpen((v) => !v) }}>
+              <Eye size={14} /> 预览实际发送内容（按模块拼接）
+            </summary>
+            <div className="prompt-preview-body">
+              <div className="field-row">
+                <label className="field">
+                  <span>模块</span>
+                  <select
+                    value={previewModule}
+                    onChange={(event) => setPreviewModule(event.target.value as ModuleKey)}
+                  >
+                    {MODULE_ORDER.map((key) => (
+                      <option key={key} value={key}>
+                        {config.modules[key].label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field ai-extra-prompt">
+                  <span>补充指引（可选，模拟 AI 助手里的输入）</span>
+                  <input
+                    value={previewCustomPrompt}
+                    onChange={(event) => setPreviewCustomPrompt(event.target.value)}
+                    placeholder={'例如：把"乙方"作为客户、"甲方"作为相对方'}
+                  />
+                </label>
+              </div>
+              <label className="field full">
+                <span>示例文本</span>
+                <textarea
+                  rows={3}
+                  value={previewSampleText}
+                  onChange={(event) => setPreviewSampleText(event.target.value)}
+                />
+              </label>
+              <PromptPreview
+                text={previewSampleText}
+                targetModule={previewModule}
+                config={config}
+                settings={draft}
+                customPrompt={previewCustomPrompt}
+              />
+            </div>
+          </details>
         </details>
-
-        <div className="button-row end">
-          <button type="button" onClick={handleTest} disabled={testing || !isAiReady(draft)}>
-            {testing ? <Loader2 size={14} className="spinning" /> : <CheckCircle2 size={14} />}{' '}
-            测试连接
-          </button>
-          {draft.enabled && (
-            <button type="button" onClick={async () => {
-              if (await confirmAction('确定删除当前服务的 API Key 吗？')) void handleSave(true)
-            }}>删除密钥</button>
-          )}
-          <button type="button" className="primary" onClick={() => void handleSave()}>
-            <Save size={14} /> 保存
-          </button>
-        </div>
-
-        {testResult ? (
-          <div className={`test-banner ${testResult.ok ? 'ok' : 'fail'}`}>
-            {testResult.ok ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
-            <span>{testResult.message}</span>
-          </div>
-        ) : null}
-      </section>
-
-      <aside className="panel">
-        <div className="section-title">
-          <h2>说明</h2>
-          <span>由桌面应用向所选服务发起请求</span>
-        </div>
-        <ul className="info-list">
-          <li>
-            API Key 保存在 macOS 钥匙串或 Windows 凭据管理器中。切换服务或接口地址时，需为新地址单独配置密钥。
-          </li>
-          <li>
-            <strong>Claude</strong>：自动添加 <code>anthropic-version: 2023-06-01</code> 头。
-          </li>
-          <li>
-            <strong>豆包</strong>：火山方舟控制台的 model id 形如 <code>doubao-1-5-pro-32k-250115</code> 或自定义 endpoint id。
-          </li>
-          <li>
-            <strong>自定义</strong>：OneAPI、SiliconFlow、Together、Groq 都属此类，按 OpenAI Chat Completions 协议调用。
-          </li>
-          <li>
-            <strong>调用失败</strong>：可点上方"测试连接"，错误信息会包含 HTTP 状态码与服务端 body 摘要，便于排查。
-          </li>
-        </ul>
-      </aside>
-    </div>
+      </fieldset>
+    </form>
   )
+  if (!onClose) return content
+  return <dialog ref={dialog} aria-label="AI 配置" className="settings-page ai-setup-dialog"
+    onCancel={event => { event.preventDefault(); if (!busy) onClose() }}>
+    {content}
+  </dialog>
 }
