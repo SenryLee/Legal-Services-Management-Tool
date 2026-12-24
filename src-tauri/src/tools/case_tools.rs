@@ -1,8 +1,7 @@
-use std::fs;
 use std::path::Path;
 
 use crate::record_index::with_index;
-use crate::workspace::{record_by_id, safe_join_relative};
+use crate::workspace::record_by_id;
 
 // ---------------------------------------------------------------------------
 // Internal implementations (reusable by agent loop)
@@ -147,30 +146,6 @@ pub fn update_record_field_impl(
         "已更新记录 {} 的字段: {}",
         record_id, change_detail
     ))
-}
-
-/// Read the full content of a case index.md.
-pub fn read_case_index_impl(root: &Path, case_id: &str) -> Result<String, String> {
-    let record = record_by_id(root, case_id)?;
-
-    let path_str = record.path.as_deref().unwrap_or("");
-    if path_str.is_empty() {
-        return Err(format!("案件 {} 没有文件路径", case_id));
-    }
-
-    let target = safe_join_relative(root, path_str)?;
-    let content = fs::read_to_string(&target).map_err(|e| format!("读取案件文件失败: {}", e))?;
-
-    let total = content.chars().count();
-    if total > 8000 {
-        let truncated: String = content.chars().take(8000).collect();
-        Ok(format!(
-            "{}\n\n[内容已截断，原文共 {} 字符]",
-            truncated, total
-        ))
-    } else {
-        Ok(content)
-    }
 }
 
 // ---------------------------------------------------------------------------

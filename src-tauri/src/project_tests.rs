@@ -584,7 +584,7 @@ fn first_prompt_seeds_skills_and_respects_disabled_selection() {
     let vault = record_tests::Vault::new();
     let name = "更新台账".to_string();
     assert!(
-        skills::compose_system_prompt(&vault.0, None, &[name.clone()])
+        skills::compose_system_prompt(&vault.0, None, std::slice::from_ref(&name))
             .unwrap()
             .contains("技能：更新台账")
     );

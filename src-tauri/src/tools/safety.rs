@@ -39,16 +39,22 @@ pub fn overwrite_guard(target: &Path) -> PathBuf {
     parent.join(format!("{}-dup{}", stem, ext))
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UndoEntry {
-    pub source: PathBuf,
-    pub destination: PathBuf,
-    pub action: String,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
 
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UndoMap {
-    pub entries: Vec<UndoEntry>,
+    #[test]
+    fn path_containment_accepts_inside_and_rejects_outside() {
+        let base = std::env::temp_dir().join(format!("legalbiz-safety-{}", std::process::id()));
+        let root = base.join("workspace");
+        let inside = root.join("sub/file.txt");
+        let outside = base.join("outside.txt");
+        fs::create_dir_all(inside.parent().unwrap()).unwrap();
+        fs::write(&inside, "ok").unwrap();
+        fs::write(&outside, "no").unwrap();
+        assert!(path_containment_check(&inside, &root).is_ok());
+        assert!(path_containment_check(&outside, &root).is_err());
+        let _ = fs::remove_dir_all(&base);
+    }
 }

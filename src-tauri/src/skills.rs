@@ -130,11 +130,11 @@ const BASE_PROMPT: &str = r#"你是「法律工作站」里的办案助手，帮
 - 工具路径一律使用工作区相对路径或 @项目链接键。"#;
 
 fn skills_root(root: &std::path::Path) -> AppResult<PathBuf> {
-    Ok(safe_join_relative(root, ".legalbiz/skills")?)
+    safe_join_relative(root, ".legalbiz/skills")
 }
 
 fn state_path(root: &std::path::Path) -> AppResult<PathBuf> {
-    Ok(safe_join_relative(root, ".legalbiz/skills.json")?)
+    safe_join_relative(root, ".legalbiz/skills.json")
 }
 
 fn load_state(root: &std::path::Path) -> SkillState {

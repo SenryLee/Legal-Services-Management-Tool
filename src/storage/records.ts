@@ -1,7 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import {
   dateFromFields,
-  type ConflictHit,
   type ModuleKey,
   type RecordSummary,
   type WorkspaceSnapshot,
@@ -117,50 +116,6 @@ export const updateRecord = async (
   appendLinkedCalendarEvents(snapshot, moduleKey, id, title, nextFields)
   saveDemo(snapshot)
   return snapshot
-}
-
-// DEPRECATED: not currently used; superseded by analyzeClientConflicts.
-export const runConflictCheck = async (
-  snapshot: WorkspaceSnapshot,
-  terms: string[],
-): Promise<ConflictHit[]> => {
-  if (isTauri()) {
-    return invoke<ConflictHit[]>('run_conflict_check', {
-      records: snapshot.records,
-      terms,
-    })
-  }
-  return localConflictCheck(snapshot.records, terms)
-}
-
-// DEPRECATED: not currently used; superseded by analyzeClientConflicts.
-export const localConflictCheck = (records: RecordSummary[], terms: string[]): ConflictHit[] => {
-  const normalized = terms
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .map((item) => item.toLowerCase())
-
-  const hits: ConflictHit[] = []
-
-  for (const record of records) {
-    for (const [key, value] of Object.entries(record.fields)) {
-      const text = String(value ?? '').toLowerCase()
-      const matched = normalized.find((term) => term.length >= 2 && text.includes(term))
-      if (matched) {
-        hits.push({
-          id: record.id,
-          module: record.module,
-          title: record.title,
-          matchedField: key,
-          matchedValue: String(value),
-          reason: `字段"${key}"包含"${matched}"`,
-        })
-        break
-      }
-    }
-  }
-
-  return hits
 }
 
 export async function deleteRecord(base: WorkspaceSnapshot, recordPath: string, expectedRevision?: string) {

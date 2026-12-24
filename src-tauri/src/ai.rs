@@ -428,6 +428,7 @@ fn chat_request(
         .header("x-opencode-session", id)
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn call_openai_compatible(
     client: &reqwest::Client,
     timeout: u64,
@@ -493,6 +494,7 @@ async fn call_openai_compatible(
     Ok(content.to_string())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn call_anthropic(
     client: &reqwest::Client,
     timeout: u64,
@@ -604,13 +606,6 @@ pub struct AgentChatResult {
     pub model: String,
     pub latency_ms: u64,
     pub finish_reason: String,
-}
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct ResponseFormat {
-    pub format_type: String,
-    pub json_schema: Option<serde_json::Value>,
 }
 
 /// Chat with tools support. Accepts messages + tool definitions + optional tool_choice.
@@ -733,6 +728,7 @@ fn tool_options(base_url: &str, body: &mut serde_json::Value) {
 }
 
 /// OpenAI-compatible chat with tools support.
+#[allow(clippy::too_many_arguments)]
 async fn call_openai_with_tools(
     client: &reqwest::Client,
     session: &str,
@@ -860,6 +856,7 @@ async fn call_openai_with_tools(
 }
 
 /// Anthropic messages API with tools support.
+#[allow(clippy::too_many_arguments)]
 async fn call_anthropic_with_tools(
     client: &reqwest::Client,
     timeout: u64,

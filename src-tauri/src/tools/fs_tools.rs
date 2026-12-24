@@ -2,7 +2,7 @@ use std::fs;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use crate::tools::safety::overwrite_guard;
+use crate::tools::safety::{overwrite_guard, path_containment_check};
 
 // ---------------------------------------------------------------------------
 // Internal implementations (reusable by agent loop)
@@ -12,6 +12,7 @@ use crate::tools::safety::overwrite_guard;
 /// Returns JSON array of {name, path, is_dir, size, modified}.
 pub fn list_dir_impl(root: &Path, relative_path: &str) -> Result<String, String> {
     let target = crate::workspace::safe_join_relative(root, relative_path)?;
+    let target = path_containment_check(&target, root)?;
     if !target.is_dir() {
         return Err(format!("路径不是目录: {}", relative_path));
     }

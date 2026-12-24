@@ -73,12 +73,20 @@ jobs:
       - name: Test frontend
         run: npm test
 
+      - name: Check Rust formatting
+        run: cargo fmt --check --manifest-path src-tauri/Cargo.toml
+
+      - name: Clippy Rust
+        run: cargo clippy --all-targets --locked --manifest-path src-tauri/Cargo.toml -- -D warnings
+
       - name: Test Rust
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
-      - name: Lint (non-blocking)
+      - name: Typecheck frontend
+        run: npx tsc --noEmit
+
+      - name: Lint frontend
         run: npm run lint
-        continue-on-error: true
 
       - name: Build Tauri app
         uses: tauri-apps/tauri-action@v0

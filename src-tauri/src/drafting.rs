@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 type AppResult<T> = Result<T, String>;
 
@@ -73,7 +73,7 @@ pub struct TemplateSyncResult {
 // Helpers
 // ---------------------------------------------------------------------------
 
-fn default_templates_dir(root: &PathBuf) -> PathBuf {
+fn default_templates_dir(root: &Path) -> PathBuf {
     root.join(".legalbiz").join("templates").join("docx")
 }
 

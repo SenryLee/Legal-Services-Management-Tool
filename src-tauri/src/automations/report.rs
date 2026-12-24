@@ -122,14 +122,13 @@ pub fn build(task: &Task, items: &[Record], date: NaiveDate) -> AppResult<Report
             },
             k => k,
         };
-        if !src.is_empty() {
-            if source.is_none()
+        if !src.is_empty()
+            && (source.is_none()
                 || (!matter.is_empty() && src != matter)
-                || !linked.insert((src, key))
-            {
-                out.review = true;
-                continue;
-            }
+                || !linked.insert((src, key)))
+        {
+            out.review = true;
+            continue;
         }
         if key == "received_at" || closed(e) || source.is_some_and(|r| closed(r)) {
             continue;

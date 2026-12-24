@@ -35,9 +35,7 @@ export {
   restoreRecord,
   getRecordDetail,
   // DEPRECATED: not currently used; superseded by analyzeClientConflicts
-  runConflictCheck,
   // DEPRECATED: not currently used; superseded by analyzeClientConflicts
-  localConflictCheck,
   generateLedgerSnapshot,
 } from './records'
 

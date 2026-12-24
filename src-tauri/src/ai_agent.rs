@@ -447,7 +447,7 @@ pub async fn ai_agent_confirm(
         for tc in &agent_state.pending_actions {
             let result = execute_tool(tc, &agent_state.workspace_root)?;
             // Build assistant message with the tool call
-            conv_messages.push(build_assistant_tool_message(&[tc.clone()], None));
+            conv_messages.push(build_assistant_tool_message(std::slice::from_ref(tc), None));
             // Build tool result message
             conv_messages.push(build_tool_result_message(&result));
         }

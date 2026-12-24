@@ -292,6 +292,7 @@ pub fn note_save(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn note_update(
     workspace_path: String,
     note_path: String,
@@ -544,7 +545,7 @@ fn collect_notes_in_dir(root: &Path, dir: &Path) -> usize {
             e.file_type().is_file()
                 && e.path().extension().and_then(|ext| ext.to_str()) == Some("md")
         })
-        .filter(|e| parse_note(root, e.path()).map_or(false, |n| !n.id.is_empty()))
+        .filter(|e| parse_note(root, e.path()).is_some_and(|n| !n.id.is_empty()))
         .count()
 }
 
