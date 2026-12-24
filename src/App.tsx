@@ -1,3 +1,4 @@
+import { logWarn } from './shared/logger'
 import {
   AlertTriangle,
   CalendarDays,
@@ -270,8 +271,8 @@ export default function App() {
       if (!result.ensured.length || currentWorkspace.current !== wsPath) return
       applyProjectChanges(result.changes, wsPath)
       setAutoNotice({ count: result.ensured.length, token: result.undoToken })
-    } catch {
-      /* 静默 */
+    } catch (error) {
+      logWarn('App.autoEnsure', '自动补齐项目索引失败', error)
     }
   }
   const undoAutoEnsure = async () => {

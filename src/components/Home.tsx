@@ -1,3 +1,4 @@
+import { logWarn } from '../shared/logger'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AtSign,
@@ -293,8 +294,8 @@ export default function Home({
       try {
         const txt = await readFileAsText(f)
         excerpt = txt.trim().slice(0, 3500)
-      } catch {
-        // leave excerpt empty if unreadable
+      } catch (error) {
+        logWarn('Home.readAttachment', '读取附件文本摘录失败，已保留为空摘录', error)
       }
       added.push({
         id: 'file:' + f.name + ':' + f.size,
@@ -323,8 +324,8 @@ export default function Home({
         try {
           const suggested = await suggestSkills(value, available)
           if (suggested.length) finalSkills = [...new Set([...finalSkills, ...suggested])]
-        } catch {
-          // fallback gracefully without blocking send
+        } catch (error) {
+          logWarn('Home.suggestSkills', '智能推荐技能失败，已回退为默认发送', error)
         } finally {
           setChoosing(false)
         }

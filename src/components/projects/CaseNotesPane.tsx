@@ -1,3 +1,4 @@
+import { logWarn } from '../../shared/logger'
 import { useCallback, useEffect, useState } from 'react'
 import { Check, ChevronDown, ChevronRight, Loader2, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react'
 import type { AISettings, ModuleKey, RecordSummary } from '../../domain'
@@ -134,7 +135,8 @@ async function aiStructure(raw: string, caseTitle: string, aiSettings: AISetting
           : fallback.points,
       todos: Array.isArray(parsed.todos) ? parsed.todos.map(String).filter(Boolean) : fallback.todos,
     }
-  } catch {
+  } catch (error) {
+    logWarn('CaseNotesPane.structure', 'AI 结构化笔记失败，已降级为本地解析', error)
     return localStructure(raw)
   }
 }
@@ -177,7 +179,8 @@ export default function CaseNotesPane({
           try {
             const fullBody = await loadNoteBody(workspacePath, note.path, note.revision)
             return { ...note, fullBody }
-          } catch {
+          } catch (error) {
+            logWarn('CaseNotesPane.loadNoteBody', '加载笔记正文失败，已降级显示预览', error)
             return { ...note, fullBody: note.bodyPreview }
           }
         }),

@@ -1,3 +1,4 @@
+import { logWarn } from '../shared/logger.ts'
 import { invoke } from '@tauri-apps/api/core'
 import { ask } from '@tauri-apps/plugin-dialog'
 import type {
@@ -89,7 +90,8 @@ export const getAiDefaultSystemPrompt = async (): Promise<string> => {
   if (isTauri()) {
     try {
       return await invoke<string>('ai_default_system_prompt')
-    } catch {
+    } catch (error) {
+      logWarn('storage.ai', '读取可选模型上下文失败，已降级为空字符串', error)
       return ''
     }
   }
@@ -133,7 +135,7 @@ const tryExtractJsonObject = (text: string): Record<string, unknown> | null => {
     const value = JSON.parse(trimmed)
     if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
   } catch {
-    /* ignore */
+    // 预期降级：尝试下一阶段 JSON 抽取
   }
   // 提取 ```json ... ``` 块
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]+?)\s*```/i)
@@ -142,7 +144,7 @@ const tryExtractJsonObject = (text: string): Record<string, unknown> | null => {
       const value = JSON.parse(fenced[1])
       if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
     } catch {
-      /* ignore */
+      // 预期降级：尝试下一阶段 JSON 抽取
     }
   }
   // 取第一个 {...} 平衡块
@@ -178,7 +180,7 @@ const tryExtractJsonObject = (text: string): Record<string, unknown> | null => {
               return value as Record<string, unknown>
             }
           } catch {
-            /* ignore */
+            // 预期降级：尝试下一阶段 JSON 抽取
           }
           break
         }

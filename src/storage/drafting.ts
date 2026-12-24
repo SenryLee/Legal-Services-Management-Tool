@@ -423,14 +423,14 @@ const tryParseJson = (text: string): Record<string, unknown> | null => {
   try {
     const v = JSON.parse(trimmed)
     if (v && typeof v === 'object' && !Array.isArray(v)) return v as Record<string, unknown>
-  } catch { /* ignore */ }
+  } catch { /* 预期降级：尝试下一阶段 JSON 抽取 */ }
 
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]+?)\s*```/i)
   if (fenced) {
     try {
       const v = JSON.parse(fenced[1])
       if (v && typeof v === 'object' && !Array.isArray(v)) return v as Record<string, unknown>
-    } catch { /* ignore */ }
+    } catch { /* 预期降级：尝试下一阶段 JSON 抽取 */ }
   }
 
   const start = trimmed.indexOf('{')
@@ -454,7 +454,7 @@ const tryParseJson = (text: string): Record<string, unknown> | null => {
           try {
             const v = JSON.parse(trimmed.slice(start, i + 1))
             if (v && typeof v === 'object' && !Array.isArray(v)) return v as Record<string, unknown>
-          } catch { /* ignore */ }
+          } catch { /* 预期降级：尝试下一阶段 JSON 抽取 */ }
           break
         }
       }

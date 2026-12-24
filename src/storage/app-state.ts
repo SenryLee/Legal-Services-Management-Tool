@@ -1,3 +1,4 @@
+import { logWarn } from '../shared/logger.ts'
 import { invoke } from '@tauri-apps/api/core'
 
 export const isTauri = (): boolean =>
@@ -21,6 +22,7 @@ export const safeParse = <T>(raw: string | null, fallback: T): T => {
   try {
     return JSON.parse(raw) as T
   } catch {
+    // 预期降级：本地缓存 JSON 损坏时返回默认值
     return fallback
   }
 }
@@ -50,8 +52,8 @@ export const loadAppState = async (): Promise<AppState> => {
       writeLocalState(fromDisk)
       cachedState = fromDisk
       return fromDisk
-    } catch {
-      // 读取失败时降级
+    } catch (error) {
+      logWarn('storage.appState', '从磁盘读取应用状态失败，已降级使用 localStorage', error)
     }
   }
   const local = readLocalState()
@@ -65,8 +67,8 @@ const persistAppState = async (state: AppState): Promise<void> => {
   if (isTauri()) {
     try {
       await invoke('save_app_state', { state })
-    } catch {
-      // 写盘失败不致命，localStorage 仍有副本
+    } catch (error) {
+      logWarn('storage.appState', '写入磁盘应用状态失败，localStorage 仍保留副本', error)
     }
   }
 }
@@ -113,6 +115,7 @@ export const getDefaultWorkspaceRoot = async (): Promise<string> => {
   try {
     return await invoke<string>('default_workspace_root')
   } catch {
+    // 预期降级：浏览器隐私模式或禁用 storage 时返回空路径
     return ''
   }
 }

@@ -1,3 +1,4 @@
+import { logWarn } from '../shared/logger.ts'
 export type ThemeMode = 'light' | 'dark' | 'system'
 
 export type DockNavKey =
@@ -115,6 +116,7 @@ export function loadUiPrefs(): UiPrefs {
       autoMatchSkills: typeof parsed.autoMatchSkills === 'boolean' ? parsed.autoMatchSkills : true,
     }
   } catch {
+    // 预期降级：界面偏好缓存缺失或不可用时使用默认值
     return DEFAULT_UI_PREFS
   }
 }
@@ -122,8 +124,8 @@ export function loadUiPrefs(): UiPrefs {
 export function saveUiPrefs(prefs: UiPrefs): void {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs))
-  } catch {
-    // ignore quota errors
+  } catch (error) {
+    logWarn('storage.uiPrefs', '保存界面偏好到 localStorage 失败（可能超出配额）', error)
   }
 }
 
@@ -152,6 +154,7 @@ export function loadQuickTodos(workspacePath: string): QuickTodo[] {
     const parsed = JSON.parse(raw)
     return Array.isArray(parsed) ? parsed : []
   } catch {
+    // 预期降级：最近使用缓存不可用时返回空列表
     return []
   }
 }
@@ -160,8 +163,8 @@ export function saveQuickTodos(workspacePath: string, todos: QuickTodo[]): void 
   if (!workspacePath) return
   try {
     localStorage.setItem(TODOS_PREFIX + workspacePath, JSON.stringify(todos))
-  } catch {
-    // ignore
+  } catch (error) {
+    logWarn('storage.uiPrefs', '写入最近使用缓存失败', error)
   }
 }
 
@@ -173,6 +176,7 @@ export function loadChatHistory(workspacePath: string): ChatHistoryItem[] {
     const parsed = JSON.parse(raw)
     return Array.isArray(parsed) ? parsed : []
   } catch {
+    // 预期降级：最近打开项缓存不可用时返回空列表
     return []
   }
 }
@@ -183,8 +187,8 @@ export function recordChatHistory(workspacePath: string, item: ChatHistoryItem):
   const next = [item, ...current].slice(0, 20)
   try {
     localStorage.setItem(CHAT_HISTORY_PREFIX + workspacePath, JSON.stringify(next))
-  } catch {
-    // ignore
+  } catch (error) {
+    logWarn('storage.uiPrefs', '写入最近打开项缓存失败', error)
   }
   return next
 }

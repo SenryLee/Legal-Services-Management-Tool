@@ -1,3 +1,4 @@
+import { logWarn } from '../shared/logger.ts'
 import { invoke } from '@tauri-apps/api/core'
 import type {
   CaseAction,
@@ -50,7 +51,8 @@ export const proposeLitigationCasePlan = async (
         try {
           const file = await readLitigationCaseFile(workspacePath, recordPath, filePath)
           deepTexts[filePath] = await readFileAsText(file)
-        } catch {
+        } catch (error) {
+          logWarn('litigationOrganizer.deepRead', `读取材料深度文本失败: ${filePath}`, error)
           deepTexts[filePath] = ''
         }
       }

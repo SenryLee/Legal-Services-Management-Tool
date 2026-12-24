@@ -1,3 +1,4 @@
+import { logWarn } from './shared/logger.ts'
 import { invoke } from '@tauri-apps/api/core'
 import { decide, loadDecision } from './storage/decision'
 import { confirmAiRequest } from './storage/ai'
@@ -29,6 +30,7 @@ const safeParse = <T>(raw: string | null, fallback: T): T => {
   try {
     return JSON.parse(raw) as T
   } catch {
+    // 预期降级：JSON 解析失败时返回默认值
     return fallback
   }
 }
@@ -230,7 +232,8 @@ const classifyDocument = async (
       return { targetModule, documentType:config.modules[targetModule].label + '材料',
         confidence: targetModule === localGuess.targetModule ? localGuess.confidence : 0.45,
         reasoning: '快速决策建议归入' + config.modules[targetModule].label + '。本地初判为' + localGuess.documentType + '，请核对。' }
-    } catch {
+    } catch (error) {
+      logWarn('inbox.classify', '快速决策分类失败，已降级使用本地规则', error)
       return { ...localGuess, reasoning:'快速决策未能分类，使用本地规则。' + localGuess.reasoning }
     }
   }
@@ -289,8 +292,8 @@ ${text.slice(0, 10000)}
         reasoning: String(json.reasoning ?? localGuess.reasoning),
       }
     }
-  } catch {
-    // Fall through to default
+  } catch (error) {
+    logWarn('inbox.extract', 'AI 提取材料字段失败，已降级使用默认识别', error)
   }
 
   return {
@@ -816,7 +819,7 @@ const tryExtractJsonObject = (text: string): Record<string, unknown> | null => {
     const value = JSON.parse(trimmed)
     if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
   } catch {
-    /* ignore */
+    // 预期降级：尝试下一阶段 JSON 抽取
   }
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]+?)\s*```/i)
   if (fenced) {
@@ -824,7 +827,7 @@ const tryExtractJsonObject = (text: string): Record<string, unknown> | null => {
       const value = JSON.parse(fenced[1])
       if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
     } catch {
-      /* ignore */
+      // 预期降级：尝试下一阶段 JSON 抽取
     }
   }
   const start = trimmed.indexOf('{')
@@ -855,7 +858,7 @@ const tryExtractJsonObject = (text: string): Record<string, unknown> | null => {
             const value = JSON.parse(trimmed.slice(start, i + 1))
             if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>
           } catch {
-            /* ignore */
+            // 预期降级：尝试下一阶段 JSON 抽取
           }
           break
         }

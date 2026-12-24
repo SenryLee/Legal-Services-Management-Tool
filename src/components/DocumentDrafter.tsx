@@ -1,3 +1,4 @@
+import { logWarn } from '../shared/logger'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { decide } from '../storage/decision'
 import TemplateLibrary from './TemplateLibrary'
@@ -400,8 +401,8 @@ export default function DocumentDrafter({
         try {
           await saveDraft(snapshot.workspacePath, base64, title, selectedRecordId || undefined)
           setFreeSaved(true)
-        } catch {
-          // ignore draft copy failure if user already saved
+        } catch (error) {
+          logWarn('DocumentDrafter.saveDraft', '文书已导出，但同步保存工作区草稿副本失败', error)
         }
       }
     } catch (error) {
@@ -547,8 +548,8 @@ export default function DocumentDrafter({
         try {
           const found = await recommend(snapshot.workspacePath, inferred, selectedRecord, msg, false)
           optionalMatches = found.groups.flatMap(g => g.items).slice(0, 3)
-        } catch {
-          // ignore
+        } catch (error) {
+          logWarn('DocumentDrafter.recommend', '可选模板推荐失败，继续自由起草', error)
         }
       }
 
