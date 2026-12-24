@@ -67,20 +67,41 @@ fn skills_seed_toggle_and_prompt_composition() {
     assert_eq!(skills.iter().filter(|skill| skill.enabled).count(), 5);
     let id = "dp-calc".to_string();
     let selected = vec![id.clone()];
-    assert!(!skills::compose_system_prompt(root, None, &selected).unwrap().contains("技能：dp-calc"));
+    assert!(!skills::compose_system_prompt(root, None, &selected)
+        .unwrap()
+        .contains("技能：dp-calc"));
     skills::toggle_skill(ws.clone(), id.clone(), true).unwrap();
     let body = skills::read_skill(ws.clone(), id.clone()).unwrap();
     assert!(body.chars().count() > 4000);
-    assert!(skills::compose_system_prompt(root, None, &selected).unwrap().contains(body.trim()));
-    assert!(root.join(".legalbiz/skills/lit-master/references/common-rules.md").is_file());
+    assert!(skills::compose_system_prompt(root, None, &selected)
+        .unwrap()
+        .contains(body.trim()));
+    assert!(root
+        .join(".legalbiz/skills/lit-master/references/common-rules.md")
+        .is_file());
     skills::delete_skill(ws.clone(), id.clone()).unwrap();
-    assert!(!skills::list_skills(ws.clone()).unwrap().iter().any(|s| s.id == id));
+    assert!(!skills::list_skills(ws.clone())
+        .unwrap()
+        .iter()
+        .any(|s| s.id == id));
 
     skills::toggle_skill(ws.clone(), "更新台账".into(), false).unwrap();
     let skills = skills::list_skills(ws.clone()).unwrap();
-    assert!(!skills.iter().find(|skill| skill.id == "更新台账").unwrap().enabled);
+    assert!(
+        !skills
+            .iter()
+            .find(|skill| skill.id == "更新台账")
+            .unwrap()
+            .enabled
+    );
 
-    skills::save_skill(ws.clone(), None, "庭后复盘".into(), "# 庭后复盘\n\n复盘庭审要点。".into()).unwrap();
+    skills::save_skill(
+        ws.clone(),
+        None,
+        "庭后复盘".into(),
+        "# 庭后复盘\n\n复盘庭审要点。".into(),
+    )
+    .unwrap();
     let selected = vec!["庭后复盘".to_string(), "更新台账".to_string()];
     let prompt = skills::compose_system_prompt(root, None, &selected).unwrap();
     assert!(prompt.contains("庭后复盘"));
@@ -254,7 +275,10 @@ fn adopt_preserves_body_and_undo_restores_exact_bytes() {
 
     let token = result.items[0].undo_token.clone().unwrap();
     projects::undo_project_action(root.to_string_lossy().into(), token).unwrap();
-    assert_eq!(fs::read_to_string(ext.0.join("index.md")).unwrap(), original);
+    assert_eq!(
+        fs::read_to_string(ext.0.join("index.md")).unwrap(),
+        original
+    );
     assert!(snapshot_record(root, "@p1/index.md").is_none());
     assert!(projects::load(root).unwrap().links.is_empty());
 }
@@ -324,13 +348,14 @@ fn moved_link_reports_diagnostic_and_relocate_restores() {
     ));
     fs::rename(&ext.0, &moved).unwrap();
     let snapshot = load_snapshot(root).unwrap();
-    assert!(snapshot.diagnostics.iter().any(|d| d.message.contains("已移走")));
-    assert!(
-        snapshot
-            .records
-            .iter()
-            .all(|r| r.path.as_deref() != Some("@p1/index.md"))
-    );
+    assert!(snapshot
+        .diagnostics
+        .iter()
+        .any(|d| d.message.contains("已移走")));
+    assert!(snapshot
+        .records
+        .iter()
+        .all(|r| r.path.as_deref() != Some("@p1/index.md")));
 
     projects::relocate_project_link(
         root.to_string_lossy().into(),
@@ -339,12 +364,10 @@ fn moved_link_reports_diagnostic_and_relocate_restores() {
     )
     .unwrap();
     let snapshot = load_snapshot(root).unwrap();
-    assert!(
-        snapshot
-            .records
-            .iter()
-            .any(|r| r.path.as_deref() == Some("@p1/index.md"))
-    );
+    assert!(snapshot
+        .records
+        .iter()
+        .any(|r| r.path.as_deref() == Some("@p1/index.md")));
     assert!(snapshot.diagnostics.is_empty());
     assert_consistent(root);
     fs::remove_dir_all(&moved).unwrap();
@@ -379,7 +402,12 @@ fn auto_ensure_creates_undoes_and_respects_toggle() {
     let root = &vault.0;
     let ws: String = root.to_string_lossy().into();
     // 标准分类文件夹下的裸文件夹 + watch_dirs 指定的自定义分类文件夹。
-    for dir in ["matters/诉讼/甲合同纠纷", "matters/诉讼/乙股权纠纷", "matters/非诉/丙尽调", "归档池/非诉旧案/丁重组"] {
+    for dir in [
+        "matters/诉讼/甲合同纠纷",
+        "matters/诉讼/乙股权纠纷",
+        "matters/非诉/丙尽调",
+        "归档池/非诉旧案/丁重组",
+    ] {
         fs::create_dir_all(root.join(dir)).unwrap();
     }
     let mut config = load_snapshot(root).unwrap().config;
@@ -390,11 +418,25 @@ fn auto_ensure_creates_undoes_and_respects_toggle() {
     assert_eq!(result.ensured.len(), 4);
     let token = result.undo_token.expect("建档后应有撤销凭证");
     assert_eq!(result.changes.upserted.len(), 4);
-    for dir in ["matters/诉讼/甲合同纠纷", "matters/非诉/丙尽调", "归档池/非诉旧案/丁重组"] {
+    for dir in [
+        "matters/诉讼/甲合同纠纷",
+        "matters/非诉/丙尽调",
+        "归档池/非诉旧案/丁重组",
+    ] {
         assert!(root.join(dir).join("index.md").is_file(), "{dir} 应有档案");
     }
-    assert_eq!(snapshot_record(root, "matters/诉讼/甲合同纠纷/index.md").unwrap().module, "litigation");
-    assert_eq!(snapshot_record(root, "matters/非诉/丙尽调/index.md").unwrap().module, "non_litigation");
+    assert_eq!(
+        snapshot_record(root, "matters/诉讼/甲合同纠纷/index.md")
+            .unwrap()
+            .module,
+        "litigation"
+    );
+    assert_eq!(
+        snapshot_record(root, "matters/非诉/丙尽调/index.md")
+            .unwrap()
+            .module,
+        "non_litigation"
+    );
     let watched = snapshot_record(root, "@p1/index.md").expect("自定义分类文件夹登记为链接");
     assert_eq!(watched.module, "non_litigation");
     assert_consistent(root);
@@ -421,12 +463,20 @@ fn index_template_shapes_new_project_body() {
     let root = &vault.0;
     let ws: String = root.to_string_lossy().into();
     // 没有模板时先返回内置默认。
-    assert!(projects::read_index_template(ws.clone()).unwrap().contains("办案记录"));
+    assert!(projects::read_index_template(ws.clone())
+        .unwrap()
+        .contains("办案记录"));
 
     projects::save_index_template(ws.clone(), "# {{title}} 立卷\n\n- 初始记录\n".into()).unwrap();
     let dir = root.join("matters/诉讼").join("模板案");
     fs::create_dir_all(&dir).unwrap();
-    projects::ensure_project_index(ws.clone(), dir.to_string_lossy().into(), "litigation".into(), None).unwrap();
+    projects::ensure_project_index(
+        ws.clone(),
+        dir.to_string_lossy().into(),
+        "litigation".into(),
+        None,
+    )
+    .unwrap();
     let raw = fs::read_to_string(dir.join("index.md")).unwrap();
     assert!(raw.contains("# 模板案 立卷"), "模板应替换 {{title}}：{raw}");
     assert!(raw.contains("- 初始记录"));
@@ -435,7 +485,10 @@ fn index_template_shapes_new_project_body() {
     // 恢复默认：文件删除，读回来是内置文本。
     projects::reset_index_template(ws.clone()).unwrap();
     assert!(!root.join(".legalbiz/templates/index.md").exists());
-    assert_eq!(projects::read_index_template(ws).unwrap(), projects::DEFAULT_INDEX_TEMPLATE);
+    assert_eq!(
+        projects::read_index_template(ws).unwrap(),
+        projects::DEFAULT_INDEX_TEMPLATE
+    );
 }
 
 #[test]
@@ -485,9 +538,19 @@ fn relocation_requires_original_identity_even_after_reopening() {
     let other = ExtDir::new("错误位置");
     add(root, &ext.0, "litigation");
     let original = fs::read(ext.0.join("index.md")).unwrap();
-    fs::write(ext.0.join("index.md"), "---\nid: OTHER\nmodule: litigation\ntitle: 乙\n---\n内容").unwrap();
+    fs::write(
+        ext.0.join("index.md"),
+        "---\nid: OTHER\nmodule: litigation\ntitle: 乙\n---\n内容",
+    )
+    .unwrap();
     load_snapshot(root).unwrap();
-    assert!(projects::add_project_folder(root.display().to_string(), ext.0.display().to_string(), "litigation".into(), None).is_err());
+    assert!(projects::add_project_folder(
+        root.display().to_string(),
+        ext.0.display().to_string(),
+        "litigation".into(),
+        None
+    )
+    .is_err());
     drop(ext);
     load_snapshot(root).unwrap();
     for content in [

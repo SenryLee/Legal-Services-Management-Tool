@@ -91,7 +91,10 @@ impl Index {
             Err(error) => index.diagnostics.push(WorkspaceDiagnostic {
                 severity: "warning".into(),
                 path: Some(".legalbiz/projects.json".into()),
-                message: format!("项目登记文件无法读取（{}），已跳过登记的项目文件夹。", error),
+                message: format!(
+                    "项目登记文件无法读取（{}），已跳过登记的项目文件夹。",
+                    error
+                ),
             }),
         }
         match crate::recovery::diagnostics(root) {
@@ -164,8 +167,8 @@ impl Index {
         for record in upserted {
             let key = record.path.clone().expect("磁盘记录有路径");
             // `@` 键指向登记的项目文件夹，不在工作区目录树下。
-            let path = safe_join_relative(&self.root, &key)
-                .unwrap_or_else(|_| self.root.join(&key));
+            let path =
+                safe_join_relative(&self.root, &key).unwrap_or_else(|_| self.root.join(&key));
             let entry = Entry::new(stamp(&path), record);
             summaries.push(entry.record.clone());
             self.ids.insert(entry.record.id.clone(), vec![key.clone()]);

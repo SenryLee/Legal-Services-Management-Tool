@@ -1,8 +1,8 @@
 use std::fs;
 use std::path::Path;
 
-use crate::workspace::{record_by_id, safe_join_relative};
 use crate::record_index::with_index;
+use crate::workspace::{record_by_id, safe_join_relative};
 
 // ---------------------------------------------------------------------------
 // Internal implementations (reusable by agent loop)
@@ -106,20 +106,30 @@ pub fn update_record_field_impl(
     field_key: &str,
     field_value: &str,
 ) -> Result<String, String> {
-    if matches!(field_key, "id" | "module" | "source_field" | "source_record_id" | "_inbox_id") {
+    if matches!(
+        field_key,
+        "id" | "module" | "source_field" | "source_record_id" | "_inbox_id"
+    ) {
         return Err("不能修改记录身份或关联来源。".into());
     }
     let record = record_by_id(root, record_id)?;
-    let old_value = record.fields.get(field_key)
-        .map(crate::workspace::value_to_string).unwrap_or_default();
+    let old_value = record
+        .fields
+        .get(field_key)
+        .map(crate::workspace::value_to_string)
+        .unwrap_or_default();
     let mut fields = record.fields;
     fields.insert(field_key.into(), field_value.into());
     if record.module == "client" && field_key == "name" {
         fields.remove("title");
     }
     crate::records::update(
-        root, record.path.as_deref().ok_or("记录缺少文件路径。")?, &record.module, fields,
-        record.body.unwrap_or_default(), record.revision.as_deref(),
+        root,
+        record.path.as_deref().ok_or("记录缺少文件路径。")?,
+        &record.module,
+        fields,
+        record.body.unwrap_or_default(),
+        record.revision.as_deref(),
     )?;
 
     // 此工具返回文字，区别于返回变更集的表单；下一次聚焦须向界面同步。
@@ -149,8 +159,7 @@ pub fn read_case_index_impl(root: &Path, case_id: &str) -> Result<String, String
     }
 
     let target = safe_join_relative(root, path_str)?;
-    let content =
-        fs::read_to_string(&target).map_err(|e| format!("读取案件文件失败: {}", e))?;
+    let content = fs::read_to_string(&target).map_err(|e| format!("读取案件文件失败: {}", e))?;
 
     let total = content.chars().count();
     if total > 8000 {
@@ -169,10 +178,7 @@ pub fn read_case_index_impl(root: &Path, case_id: &str) -> Result<String, String
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-pub fn agent_get_case_context(
-    workspace_root: String,
-    case_id: String,
-) -> Result<String, String> {
+pub fn agent_get_case_context(workspace_root: String, case_id: String) -> Result<String, String> {
     let root = Path::new(&workspace_root);
     get_case_context_impl(root, &case_id)
 }

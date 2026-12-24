@@ -314,7 +314,9 @@ pub fn demo_seed() -> Vec<(&'static str, Map<String, Value>, String)> {
     let offset = chrono::Local::now().date_naive() - anchor;
     for (_, fields, _) in &mut sample {
         for value in fields.values_mut() {
-            if let Some(date) = value.as_str().filter(|s| s.len() == 10)
+            if let Some(date) = value
+                .as_str()
+                .filter(|s| s.len() == 10)
                 .and_then(|s| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").ok())
             {
                 *value = Value::String((date + offset).to_string());

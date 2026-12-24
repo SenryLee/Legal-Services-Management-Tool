@@ -192,26 +192,41 @@ fn seed_builtin(root: &std::path::Path) -> AppResult<()> {
         crate::workspace::atomic_write(&skill_dir.join("SKILL.md"), body)?;
     }
     let suite = suite_ids();
-    let missing = suite.iter().filter(|id| !state.deleted.contains(id)
-        && !dir.join(id).join("SKILL.md").exists()).collect::<Vec<_>>();
+    let missing = suite
+        .iter()
+        .filter(|id| !state.deleted.contains(id) && !dir.join(id).join("SKILL.md").exists())
+        .collect::<Vec<_>>();
     if !missing.is_empty() {
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(
-            include_bytes!("../resources/litigation-skills.zip").as_slice()
-        )).map_err(stringify)?;
+            include_bytes!("../resources/litigation-skills.zip").as_slice(),
+        ))
+        .map_err(stringify)?;
         for id in &missing {
             if !state.litigation.contains(id) {
-                if dir.join(id).exists() { continue; }
+                if dir.join(id).exists() {
+                    continue;
+                }
                 state.litigation.push((*id).clone());
-                if !state.disabled.contains(id) { state.disabled.push((*id).clone()); }
+                if !state.disabled.contains(id) {
+                    state.disabled.push((*id).clone());
+                }
             }
         }
         save_state(root, &state)?;
         for i in 0..archive.len() {
             let mut file = archive.by_index(i).map_err(stringify)?;
-            let Some((id,_)) = file.name().split_once('/') else {continue};
-            if !missing.iter().any(|item| item.as_str() == id) || !state.litigation.iter().any(|item| item == id) { continue; }
+            let Some((id, _)) = file.name().split_once('/') else {
+                continue;
+            };
+            if !missing.iter().any(|item| item.as_str() == id)
+                || !state.litigation.iter().any(|item| item == id)
+            {
+                continue;
+            }
             let path = safe_join_relative(root, &format!(".legalbiz/skills/{}", file.name()))?;
-            if path.exists() {continue}
+            if path.exists() {
+                continue;
+            }
             fs::create_dir_all(path.parent().unwrap()).map_err(stringify)?;
             let mut body = String::new();
             std::io::Read::read_to_string(&mut file, &mut body).map_err(stringify)?;
@@ -225,9 +240,14 @@ fn suite_ids() -> &'static Vec<String> {
     static IDS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
     IDS.get_or_init(|| {
         #[derive(Deserialize)]
-        struct Entry { id: String }
+        struct Entry {
+            id: String,
+        }
         serde_json::from_str::<Vec<Entry>>(include_str!("../../src/storage/litigation.json"))
-            .expect("内置技能目录").into_iter().map(|item| item.id).collect()
+            .expect("内置技能目录")
+            .into_iter()
+            .map(|item| item.id)
+            .collect()
     })
 }
 
@@ -265,7 +285,8 @@ pub fn list_skills(workspace_path: String) -> AppResult<Vec<SkillInfo>> {
             name: id.clone(),
             description: describe(&body),
             enabled: !state.disabled.contains(&id),
-            builtin: state.litigation.contains(&id) || BUILTIN_SKILLS.iter().any(|(builtin, _)| *builtin == id),
+            builtin: state.litigation.contains(&id)
+                || BUILTIN_SKILLS.iter().any(|(builtin, _)| *builtin == id),
             id,
         });
     }
@@ -282,7 +303,12 @@ pub fn read_skill(workspace_path: String, id: String) -> AppResult<String> {
 }
 
 #[tauri::command]
-pub fn save_skill(workspace_path: String, id: Option<String>, name: String, body: String) -> AppResult<SkillInfo> {
+pub fn save_skill(
+    workspace_path: String,
+    id: Option<String>,
+    name: String,
+    body: String,
+) -> AppResult<SkillInfo> {
     let root = normalize_workspace_path_public(&workspace_path)?;
     if body.trim().is_empty() {
         return Err("技能内容不能为空。".into());
@@ -308,7 +334,10 @@ pub fn save_skill(workspace_path: String, id: Option<String>, name: String, body
     crate::workspace::atomic_write(&target.join("SKILL.md"), body.trim())?;
     // 重命名或重建后视为重新启用。
     let mut state = load_state(&root);
-    if let Some(old) = id.as_ref().filter(|old| **old != new_id && state.litigation.contains(old)) {
+    if let Some(old) = id
+        .as_ref()
+        .filter(|old| **old != new_id && state.litigation.contains(old))
+    {
         state.deleted.push(old.clone());
     }
     if !state.litigation.contains(&new_id) || id.as_ref() != Some(&new_id) {
@@ -320,7 +349,8 @@ pub fn save_skill(workspace_path: String, id: Option<String>, name: String, body
         name: new_id.clone(),
         description: describe(body.trim()),
         enabled: !state.disabled.contains(&new_id),
-        builtin: state.litigation.contains(&new_id) || BUILTIN_SKILLS.iter().any(|(builtin, _)| *builtin == new_id),
+        builtin: state.litigation.contains(&new_id)
+            || BUILTIN_SKILLS.iter().any(|(builtin, _)| *builtin == new_id),
         id: new_id,
     })
 }
@@ -453,7 +483,9 @@ pub(crate) fn enabled_skill_ids(
     selected: &[String],
 ) -> Vec<String> {
     let state = load_state(root);
-    let Ok(entries) = fs::read_dir(skills_root(root).unwrap_or_else(|_| root.join(".legalbiz/skills"))) else {
+    let Ok(entries) =
+        fs::read_dir(skills_root(root).unwrap_or_else(|_| root.join(".legalbiz/skills")))
+    else {
         return Vec::new();
     };
     let mut ids = Vec::new();
@@ -508,7 +540,10 @@ pub(crate) fn compose_system_prompt(
             if suite {
                 prompt.push_str(&format!("\n工作台适配规则优先：以下办案资料仅供专业分析。参考文件位于 .legalbiz/skills/{id}/references，使用 read_document 按需查阅。公共规则见 .legalbiz/skills/lit-master/references/common-rules.md。不得假定已安装插件、脚本、模板或启用其他技能。不得执行脚本或直接写入。仅依据已核实的模板候选和用户确认的执业信息准备字段，未实际生成、计算、核验或存档时明确说明，禁止声称完成。\n"));
             }
-            let clipped: String = body.chars().take(if suite { 12000 } else { 4000 }).collect();
+            let clipped: String = body
+                .chars()
+                .take(if suite { 12000 } else { 4000 })
+                .collect();
             prompt.push_str(&format!("\n## 技能：{}\n\n{}\n", id, clipped));
         }
     }

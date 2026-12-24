@@ -119,8 +119,15 @@ fn credential(settings: &AiSettings) -> AppResult<keyring::Entry> {
     if !cfg!(any(target_os = "macos", target_os = "windows")) {
         return Err("当前系统未启用原生凭据库。".into());
     }
-    keyring::Entry::new(if settings.decision_key { "com.legalbiz.decision" } else { KEYCHAIN_SERVICE }, &keychain_username(settings))
-        .map_err(|e| format!("无法访问系统凭据库：{e}"))
+    keyring::Entry::new(
+        if settings.decision_key {
+            "com.legalbiz.decision"
+        } else {
+            KEYCHAIN_SERVICE
+        },
+        &keychain_username(settings),
+    )
+    .map_err(|e| format!("无法访问系统凭据库：{e}"))
 }
 
 fn stored_key(settings: &AiSettings) -> AppResult<Option<String>> {
@@ -399,13 +406,25 @@ fn default_model(provider: &str) -> &'static str {
     }
 }
 
-fn chat_request(client: &reqwest::Client, base_url: &str, session: &str) -> reqwest::RequestBuilder {
+fn chat_request(
+    client: &reqwest::Client,
+    base_url: &str,
+    session: &str,
+) -> reqwest::RequestBuilder {
     let request = client.post(format!("{base_url}/chat/completions"));
     if base_url != default_base_url("opencode-go") {
         return request;
     }
-    let id = if session.is_empty() { crate::ai_agent::new_session_id() } else { session.to_owned() };
-    request.header("User-Agent", concat!("LegalBiz/", env!("CARGO_PKG_VERSION")))
+    let id = if session.is_empty() {
+        crate::ai_agent::new_session_id()
+    } else {
+        session.to_owned()
+    };
+    request
+        .header(
+            "User-Agent",
+            concat!("LegalBiz/", env!("CARGO_PKG_VERSION")),
+        )
         .header("x-opencode-session", id)
 }
 
@@ -705,7 +724,10 @@ pub(crate) async fn call_llm_with_tools(
 // 当前工具会话只保存可见回答与工具结果。官方 DeepSeek 使用非思考模式，
 // 以免下一轮要求回传未保存的 reasoning_content。自定义网关保持原请求格式。
 fn tool_options(base_url: &str, body: &mut serde_json::Value) {
-    if matches!(base_url, "https://api.deepseek.com" | "https://api.deepseek.com/v1") {
+    if matches!(
+        base_url,
+        "https://api.deepseek.com" | "https://api.deepseek.com/v1"
+    ) {
         body["thinking"] = serde_json::json!({"type": "disabled"});
     }
 }
@@ -1046,7 +1068,10 @@ mod tests {
 
     #[test]
     fn deepseek_preset_uses_one_target_and_scopes_tool_options() {
-        let mut settings = AiSettings { provider: "deepseek".into(), ..Default::default() };
+        let mut settings = AiSettings {
+            provider: "deepseek".into(),
+            ..Default::default()
+        };
         let (_, url, model) = resolved_target(&settings);
         assert_eq!(model, "deepseek-flash");
         let mut body = serde_json::json!({});

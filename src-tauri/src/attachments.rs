@@ -21,7 +21,10 @@ pub struct AttachmentEntry {
 ///
 /// record_path 必须是工作区内的相对路径（拒绝绝对路径与 `..`），
 /// 防止附件目录被解析到工作区之外。
-pub(crate) fn resolve_attachments_dir(workspace_root: &Path, record_path: &str) -> AppResult<PathBuf> {
+pub(crate) fn resolve_attachments_dir(
+    workspace_root: &Path,
+    record_path: &str,
+) -> AppResult<PathBuf> {
     let abs = crate::workspace::safe_join_relative(workspace_root, record_path.trim())?;
     let parent = abs.parent().unwrap_or(workspace_root).to_path_buf();
     let file_name = abs.file_name().and_then(|s| s.to_str()).unwrap_or("");

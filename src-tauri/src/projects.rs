@@ -127,7 +127,11 @@ pub fn load(root: &Path) -> AppResult<Registry> {
     registry.next_id = registry
         .links
         .iter()
-        .filter_map(|link| link.id.strip_prefix('p').and_then(|n| n.parse::<u64>().ok()))
+        .filter_map(|link| {
+            link.id
+                .strip_prefix('p')
+                .and_then(|n| n.parse::<u64>().ok())
+        })
         .fold(registry.next_id, u64::max);
     Ok(registry)
 }
@@ -366,8 +370,12 @@ fn list_folder(dir: &Path) -> (Vec<PathBuf>, usize) {
     let mut files = 0;
     if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
-            let Ok(kind) = entry.file_type() else { continue };
-            let Some(name) = entry.file_name().into_string().ok() else { continue };
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let Some(name) = entry.file_name().into_string().ok() else {
+                continue;
+            };
             if name.starts_with('.') {
                 continue;
             }
@@ -388,9 +396,10 @@ fn inspect_one(root: &Path, registry: &Registry, index: &Index, dir: &Path) -> F
     let index_path = dir.join("index.md");
     let (has_index, state) = index_state(&index_path);
     let standard = is_standard_record_path(root, &index_path);
-    let link = registry.links.iter().find(|link| {
-        same_dir(link.path(), dir).unwrap_or(false)
-    });
+    let link = registry
+        .links
+        .iter()
+        .find(|link| same_dir(link.path(), dir).unwrap_or(false));
     let key = if standard {
         Some(relative_path(root, &index_path))
     } else {
@@ -425,7 +434,9 @@ pub fn inspect_project_folder(workspace_path: String, dir: String) -> AppResult<
         return Err(format!("文件夹不存在：{}", dir.display()));
     }
     let registry = load(&root)?;
-    crate::record_index::with_index(&root, |index| Ok(inspect_one(&root, &registry, index, &dir)))
+    crate::record_index::with_index(&root, |index| {
+        Ok(inspect_one(&root, &registry, index, &dir))
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -659,7 +670,11 @@ fn add_one(
     }
     let checked_id =
         crate::record_index::with_index(root, |index| check_archive(folder, module, index, None))?;
-    if let Some(link) = registry.links.iter().find(|link| Some(&link.id) == info.existing_link.as_ref()) {
+    if let Some(link) = registry
+        .links
+        .iter()
+        .find(|link| Some(&link.id) == info.existing_link.as_ref())
+    {
         if link.module != module || (link.record_id.is_some() && link.record_id != checked_id) {
             return Err("登记项目与当前档案不一致，请先在设置中重新定位原项目。".into());
         }
@@ -1099,9 +1114,11 @@ pub fn relocate_project_link(
     }
     crate::records::write_locked(&root, |index| {
         let mut registry = load(&root)?;
-        if let Some(other) = registry.links.iter().find(|link| {
-            link.id != link_id && same_dir(link.path(), &new_dir).unwrap_or(false)
-        }) {
+        if let Some(other) = registry
+            .links
+            .iter()
+            .find(|link| link.id != link_id && same_dir(link.path(), &new_dir).unwrap_or(false))
+        {
             return Err(format!("这个文件夹已经是项目「{}」。", other.name));
         }
         let current_key = format!("@{}/index.md", link_id);
@@ -1191,10 +1208,7 @@ pub struct ProjectFiles {
 }
 
 #[tauri::command]
-pub fn list_project_files(
-    workspace_path: String,
-    record_path: String,
-) -> AppResult<ProjectFiles> {
+pub fn list_project_files(workspace_path: String, record_path: String) -> AppResult<ProjectFiles> {
     let root = normalize_workspace_path_public(&workspace_path)?;
     let case_root = crate::litigation_organizer::resolve_litigation_case_root(&root, &record_path)?;
     let mut items = Vec::new();
@@ -1246,7 +1260,8 @@ pub fn list_project_files(
 // ---------------------------------------------------------------------------
 
 /// 内置默认模板；{{title}} 会替换成项目名。
-pub(crate) const DEFAULT_INDEX_TEMPLATE: &str = "（办案记录：按时间倒序追加，最新的写在最上面。）\n";
+pub(crate) const DEFAULT_INDEX_TEMPLATE: &str =
+    "（办案记录：按时间倒序追加，最新的写在最上面。）\n";
 
 fn index_template_path(root: &Path) -> PathBuf {
     root.join(".legalbiz").join("templates").join("index.md")
@@ -1314,7 +1329,10 @@ fn read_workspace_config(root: &Path) -> AppResult<crate::WorkspaceConfig> {
 
 /// watch_dirs 里没有类型标注，按路径里的「非诉」字样推断；默认按诉讼处理。
 fn module_for_watch(rel: &str) -> &'static str {
-    if rel.split(['/', '\\']).any(|segment| segment.contains("非诉")) {
+    if rel
+        .split(['/', '\\'])
+        .any(|segment| segment.contains("非诉"))
+    {
         "non_litigation"
     } else {
         "litigation"
@@ -1360,14 +1378,14 @@ pub fn auto_ensure_project_indexes(workspace_path: String) -> AppResult<AutoEnsu
     let mut entries: Vec<JournalEntry> = Vec::new();
     let mut changes = empty_changes();
     for (dir, module) in watch {
-        let Ok(children) = fs::read_dir(&dir) else { continue };
+        let Ok(children) = fs::read_dir(&dir) else {
+            continue;
+        };
         let mut folders: Vec<PathBuf> = children
             .flatten()
             .map(|entry| entry.path())
             .filter(|path| {
-                path.is_dir()
-                    && !entry_is_hidden(path)
-                    && !path.join("index.md").exists()
+                path.is_dir() && !entry_is_hidden(path) && !path.join("index.md").exists()
             })
             .collect();
         folders.sort();

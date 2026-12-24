@@ -24,10 +24,7 @@ pub fn overwrite_guard(target: &Path) -> PathBuf {
     if !target.exists() {
         return target.to_path_buf();
     }
-    let stem = target
-        .file_stem()
-        .unwrap_or_default()
-        .to_string_lossy();
+    let stem = target.file_stem().unwrap_or_default().to_string_lossy();
     let ext = target
         .extension()
         .map(|e| format!(".{}", e.to_string_lossy()))

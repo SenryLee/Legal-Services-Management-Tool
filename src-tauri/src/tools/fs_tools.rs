@@ -16,8 +16,7 @@ pub fn list_dir_impl(root: &Path, relative_path: &str) -> Result<String, String>
         return Err(format!("路径不是目录: {}", relative_path));
     }
     let mut items: Vec<serde_json::Value> = Vec::new();
-    let entries =
-        fs::read_dir(&target).map_err(|e| format!("读取目录失败: {}", e))?;
+    let entries = fs::read_dir(&target).map_err(|e| format!("读取目录失败: {}", e))?;
     for entry in entries {
         let entry = entry.map_err(|e| format!("读取目录项失败: {}", e))?;
         let path = entry.path();
@@ -52,9 +51,12 @@ pub fn list_dir_impl(root: &Path, relative_path: &str) -> Result<String, String>
     items.sort_by(|a, b| {
         let a_dir = a["is_dir"].as_bool().unwrap_or(false);
         let b_dir = b["is_dir"].as_bool().unwrap_or(false);
-        b_dir
-            .cmp(&a_dir)
-            .then_with(|| a["name"].as_str().unwrap_or("").cmp(b["name"].as_str().unwrap_or("")))
+        b_dir.cmp(&a_dir).then_with(|| {
+            a["name"]
+                .as_str()
+                .unwrap_or("")
+                .cmp(b["name"].as_str().unwrap_or(""))
+        })
     });
     serde_json::to_string(&items).map_err(|e| format!("序列化失败: {}", e))
 }
@@ -72,8 +74,7 @@ pub fn read_document_impl(root: &Path, relative_path: &str) -> Result<String, St
         .to_lowercase();
     let is_text = matches!(
         ext.as_str(),
-        "md"
-            | "markdown"
+        "md" | "markdown"
             | "txt"
             | "text"
             | "csv"
@@ -89,13 +90,9 @@ pub fn read_document_impl(root: &Path, relative_path: &str) -> Result<String, St
             | "cfg"
     );
     if !is_text {
-        return Err(format!(
-            "不支持读取此文件类型: .{}（仅支持文本文件）",
-            ext
-        ));
+        return Err(format!("不支持读取此文件类型: .{}（仅支持文本文件）", ext));
     }
-    let content =
-        fs::read_to_string(&target).map_err(|e| format!("读取文件失败: {}", e))?;
+    let content = fs::read_to_string(&target).map_err(|e| format!("读取文件失败: {}", e))?;
     let total = content.chars().count();
     if total > 8000 {
         let truncated: String = content.chars().take(8000).collect();
@@ -146,12 +143,10 @@ pub fn move_file_impl(root: &Path, source: &str, dest: &str) -> Result<String, S
     let dest_path = crate::workspace::safe_join_relative(root, dest)?;
     // Ensure parent directory exists
     if let Some(parent) = dest_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("创建目标目录失败: {}", e))?;
+        fs::create_dir_all(parent).map_err(|e| format!("创建目标目录失败: {}", e))?;
     }
     let final_dest = overwrite_guard(&dest_path);
-    fs::rename(&source_path, &final_dest)
-        .map_err(|e| format!("移动文件失败: {}", e))?;
+    fs::rename(&source_path, &final_dest).map_err(|e| format!("移动文件失败: {}", e))?;
     let final_relative = crate::workspace::relative_path(root, &final_dest);
     Ok(format!("已移动: {} -> {}", source, final_relative))
 }
@@ -185,7 +180,9 @@ pub fn scan_folder_impl(root: &Path, relative_path: &str) -> Result<String, Stri
         if !entry.file_type().is_file() {
             continue;
         }
-        let metadata = entry.metadata().unwrap_or_else(|_| std::fs::Metadata::fake());
+        let metadata = entry
+            .metadata()
+            .unwrap_or_else(|_| std::fs::Metadata::fake());
         let relative = crate::workspace::relative_path(root, path);
         let size = metadata.len();
         let modified = metadata
@@ -221,7 +218,10 @@ pub fn agent_list_dir(workspace_root: String, relative_path: String) -> Result<S
 }
 
 #[tauri::command]
-pub fn agent_read_document(workspace_root: String, relative_path: String) -> Result<String, String> {
+pub fn agent_read_document(
+    workspace_root: String,
+    relative_path: String,
+) -> Result<String, String> {
     let root = Path::new(&workspace_root);
     read_document_impl(root, &relative_path)
 }
