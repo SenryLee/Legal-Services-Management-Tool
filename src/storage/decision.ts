@@ -52,3 +52,13 @@ export async function suggestSkills(instruction: string, items: SkillInfo[]) {
   }, '本次指令、启用技能的名称与用途摘要，不含技能正文或项目档案。')
   return options.filter((_,i) => Object.values(answers ?? {}).includes('s' + i)).map(s => s.id)
 }
+
+export async function fetchGoModels(): Promise<{ id: string; type: string }[]> {
+  if (!isTauri()) return []
+  return invoke<{ id: string; type: string }[]>('go_models')
+}
+
+export async function saveDecisionSettings(settings: DecisionSettings, clear: boolean): Promise<DecisionSettings> {
+  if (!isTauri()) return settings
+  return invoke<DecisionSettings>('save_decision', { settings, clear })
+}

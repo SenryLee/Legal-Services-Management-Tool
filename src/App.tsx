@@ -1,4 +1,5 @@
 import { logWarn } from './shared/logger'
+import { subscribeWindowCloseRequested } from './storage/tauri-events'
 import {
   AlertTriangle,
   CalendarDays,
@@ -11,8 +12,8 @@ import {
   X,
 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import './App.css'
-import './projects.css'
+import './styles/App.css'
+import './styles/projects.css'
 import { defaultAiSettings, MODULE_ORDER, type ModuleKey, type RecordSummary, type WorkspaceSnapshot } from './domain'
 import {
   checkWorkspaceExists,
@@ -38,7 +39,7 @@ import { AppDialogs } from './components/AppDialogs'
 import { AppSidebar } from './components/AppSidebar'
 import Onboarding, { WorkspaceChooser } from './components/Onboarding'
 import { automation } from './storage/automations'
-import Home from './components/Home'
+import Home from './features/home/Home'
 import { autoEnsureProjectIndexes, undoProjectAction } from './storage/projects'
 import {
   ALL_DOCK_NAV,
@@ -50,15 +51,15 @@ import {
   type UiPrefs,
 } from './storage/ui-prefs'
 
-const NotesPage = lazy(() => import('./components/notes/NotesPage').then(m => ({ default: m.NotesPage })))
-const InboxPanel = lazy(() => import('./components/InboxPanel'))
-const ModulePanel = lazy(() => import('./components/ModulePanel'))
-const AiSettingsTab = lazy(() => import('./components/settings/AiSettingsTab'))
-const SettingsPage = lazy(() => import('./components/settings/SettingsPage'))
-const DocumentDrafter = lazy(() => import('./components/DocumentDrafter'))
-const SkillsPage = lazy(() => import('./components/skills/SkillsPage'))
-const ProjectPage = lazy(() => import('./components/projects/ProjectPage'))
-const AgendaPage = lazy(() => import('./components/agenda/AgendaPage'))
+const NotesPage = lazy(() => import('./features/notes/NotesPage').then(m => ({ default: m.NotesPage })))
+const InboxPanel = lazy(() => import('./features/inbox/InboxPanel'))
+const ModulePanel = lazy(() => import('./features/ledger/ModulePanel'))
+const AiSettingsTab = lazy(() => import('./features/settings/AiSettingsTab'))
+const SettingsPage = lazy(() => import('./features/settings/SettingsPage'))
+const DocumentDrafter = lazy(() => import('./features/drafting/DocumentDrafter'))
+const SkillsPage = lazy(() => import('./features/skills/SkillsPage'))
+const ProjectPage = lazy(() => import('./features/projects/ProjectPage'))
+const AgendaPage = lazy(() => import('./features/agenda/AgendaPage'))
 
 type Page = ModuleKey | 'home' | 'project' | 'inbox' | 'notes' | 'drafting' | 'skills' | 'settings'
 type Intent = {
@@ -346,28 +347,10 @@ export default function App() {
 
   const canClose = useEffectEvent(mayLeave)
   useEffect(() => {
-    if (!isTauri()) return
-    let disposed = false
-    let off: (() => void) | undefined
-    import('@tauri-apps/api/window')
-      .then(async ({ getCurrentWindow }) => {
-        if (disposed) return
-        const stop = await getCurrentWindow().onCloseRequested(async event => {
-          try {
-            if (!(await canClose())) event.preventDefault()
-          } catch (e) {
-            event.preventDefault()
-            setStatus(friendlyError(e))
-          }
-        })
-        if (disposed) stop()
-        else off = stop
-      })
-      .catch(error => setStatus('无法启用关闭提醒：' + friendlyError(error)))
-    return () => {
-      disposed = true
-      off?.()
-    }
+    return subscribeWindowCloseRequested(
+      () => canClose(),
+      error => setStatus('无法启用关闭提醒：' + friendlyError(error)),
+    )
   }, [])
 
   useEffect(() => {

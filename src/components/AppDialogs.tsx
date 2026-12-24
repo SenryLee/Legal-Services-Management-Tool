@@ -1,9 +1,9 @@
 import type { RefObject } from 'react'
 import { X } from 'lucide-react'
 import { MODULE_ORDER, type ModuleKey, type WorkspaceSnapshot } from '../domain'
-import type { RecordChanges } from '../storage'
-import { moduleIcons } from './icons'
-import AddProjectDialog from './projects/AddProjectDialog'
+import type { RecordChanges } from '../storage/changes'
+import { moduleIcons } from '../shared/constants'
+import AddProjectDialog from '../features/projects/AddProjectDialog'
 
 interface Props {
   creatingRef: RefObject<HTMLDialogElement | null>

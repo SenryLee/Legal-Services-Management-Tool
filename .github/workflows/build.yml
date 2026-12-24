@@ -83,7 +83,7 @@ jobs:
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
       - name: Typecheck frontend
-        run: npx tsc --noEmit
+        run: npx tsc -p tsconfig.app.json --noEmit && npx tsc -p tsconfig.node.json --noEmit
 
       - name: Lint frontend
         run: npm run lint

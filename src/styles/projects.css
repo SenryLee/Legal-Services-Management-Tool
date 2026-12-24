@@ -1,0 +1,804 @@
+/* ==========================================================================
+ * Project Workspace, Item-by-Item Case Notes, Conflict Strip & AI Copilot
+ * Pure Apple Monochrome Hairline Architecture
+ * ========================================================================== */
+
+.project-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.project-page.with-assist {
+  grid-template-columns: minmax(0, 1fr) 316px;
+}
+
+.pp-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pp-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 28px 14px;
+  flex-shrink: 0;
+}
+
+
+.pp-heading {
+  min-width: 0;
+}
+
+.pp-breadcrumb {
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-family: var(--mono);
+}
+
+.pp-heading h1 {
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.pp-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.pp-actions button.active {
+  background: var(--bg-active);
+  color: var(--fg);
+}
+
+/* Hairline Underline Tabs */
+.pp-tabs {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--hairline);
+  flex-shrink: 0;
+}
+
+.pp-tabs button {
+  position: relative;
+  min-height: 40px;
+  padding: 10px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 13.5px;
+  font-weight: 450;
+}
+
+.pp-tabs button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--fg);
+}
+
+.pp-tabs button.active {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.pp-tabs button.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1.5px;
+  background: var(--fg);
+}
+
+.pp-message {
+  margin: 10px 28px 0;
+  padding: 8px 12px;
+  border-left: 2px solid var(--sem-amber);
+  font-size: 12.5px;
+  color: var(--fg-secondary);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pp-tab-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 28px 36px;
+}
+
+/* --- Top Conflict Status Strip (是否存在利冲) --- */
+.pp-conflict-strip {
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.pp-conflict-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pp-conflict-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.pp-conflict-label {
+  font-size: 11.5px;
+  color: var(--fg-muted);
+}
+
+.pp-conflict-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pp-conflict-controls select {
+  min-height: 29px;
+  padding: 3px 26px 3px 9px;
+  font-size: 12px;
+}
+
+.pp-conflict-detail {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+
+/* --- File Tree inside Project --- */
+.pp-files-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 12px;
+}
+
+.pp-file-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.file-row {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: none;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  justify-content: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.file-row:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-bottom-color: var(--hairline);
+}
+
+.file-row svg {
+  color: var(--fg-muted);
+  transition: transform 0.16s var(--ease-apple);
+}
+
+.file-row svg.rotated {
+  transform: rotate(90deg);
+}
+
+.file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-meta {
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  font-family: var(--mono);
+  flex-shrink: 0;
+}
+
+/* --- Item-by-Item Case Notes + Natural-Language Structuring --- */
+.case-notes-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.case-notes-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 28px 20px;
+}
+
+.case-notes-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 12px;
+}
+
+.case-notes-empty {
+  padding: 36px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+.case-notes-empty p {
+  color: var(--fg);
+  font-weight: 500;
+}
+
+.case-notes-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.case-note-item {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.case-note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.case-note-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.case-note-title-row strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+
+.note-tag-chip {
+  font-size: 11px;
+  padding: 1px 7px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 4px;
+  color: var(--fg-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.case-note-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.case-note-meta time {
+  font-size: 11.5px;
+  font-family: var(--mono);
+  color: var(--fg-muted);
+  margin-right: 4px;
+}
+
+.case-note-points {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--fg-secondary);
+}
+
+.case-note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.note-action-chip {
+  min-height: 25px;
+  padding: 2px 9px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: var(--fg);
+  background: var(--bg-hover);
+}
+
+.note-action-chip.applied {
+  border-color: var(--hairline);
+  background: transparent;
+  color: var(--fg-muted);
+}
+
+.raw-toggle {
+  min-height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  gap: 4px;
+}
+
+.raw-toggle:hover:not(:disabled) {
+  background: transparent;
+  color: var(--fg);
+}
+
+.case-note-raw blockquote {
+  margin: 6px 0 0;
+  padding-left: 10px;
+  border-left: 1.5px solid var(--hairline-strong);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--fg-muted);
+  white-space: pre-wrap;
+}
+
+.case-note-editor {
+  padding: 14px 0 16px;
+  border-bottom: 1px solid var(--hairline-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.case-note-editor-row {
+  display: flex;
+  gap: 10px;
+}
+
+.case-note-editor-row input {
+  flex: 1;
+}
+
+.case-note-editor-row input.tag-input {
+  flex: 0 0 180px;
+}
+
+.case-note-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.legacy-body-section {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline);
+}
+
+/* Bottom Natural-Language Structuring Bar */
+.case-notes-composer-wrap {
+  border-top: 1px solid var(--hairline);
+  padding: 12px 24px 16px;
+  flex-shrink: 0;
+  background: var(--bg);
+}
+
+.case-notes-composer {
+  border: 1px solid var(--hairline-strong);
+  border-radius: 11px;
+  padding: 10px 13px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.16s var(--ease-apple);
+}
+
+.case-notes-composer:focus-within {
+  border-color: var(--fg);
+}
+
+.case-notes-composer textarea {
+  width: 100%;
+  min-height: 44px;
+  max-height: 140px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  resize: none;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.case-notes-composer textarea:focus {
+  border: none;
+  outline: none;
+}
+
+.case-notes-composer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* --- Multi-Party Inline Chips (DynamicForm) --- */
+.multi-party-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 6px;
+  border-bottom: 1px solid var(--hairline-strong);
+}
+
+.multi-party-field:focus-within {
+  border-bottom-color: var(--fg);
+}
+
+.multi-party-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.party-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 5px;
+  font-size: 12.5px;
+  color: var(--fg);
+}
+
+.party-chip button {
+  min-height: 16px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  color: var(--fg-muted);
+}
+
+.party-chip button:hover:not(:disabled) {
+  color: var(--fg);
+  background: transparent;
+}
+
+.multi-party-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.multi-party-input-row input {
+  flex: 1;
+  min-height: 26px;
+  padding: 2px 0;
+  border: none;
+  border-radius: 0;
+  font-size: 13px;
+}
+
+.multi-party-input-row input:focus {
+  border: none;
+  outline: none;
+}
+
+/* --- Right Rail: Case AI Copilot --- */
+.pp-assist {
+  border-left: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+
+.pp-assist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--hairline);
+  flex-shrink: 0;
+}
+
+
+.pp-assist-tabs {
+  display: inline-flex;
+  gap: 14px;
+}
+
+.pp-assist-tabs button {
+  min-height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 450;
+}
+
+.pp-assist-tabs button.active {
+  color: var(--fg);
+  font-weight: 600;
+}
+
+.pp-assist-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* --- AssistantPane (Shared by Home & ProjectPage Right Rail) --- */
+.assistant-pane {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.assistant-hello {
+  padding: 20px 18px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--fg-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.assistant-hello svg {
+  color: var(--fg-muted);
+}
+
+.chat-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.chat-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-bubble.user {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 9px 13px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  color: var(--fg);
+}
+
+.chat-bubble.assistant {
+  align-self: stretch;
+  color: var(--fg);
+  padding: 2px 0;
+}
+
+.chat-bubble.busy {
+  flex-direction: row;
+  align-items: center;
+  color: var(--fg-muted);
+}
+
+.chat-bubble button {
+  align-self: flex-start;
+  font-size: 12px;
+  min-height: 28px;
+  padding: 3px 10px;
+}
+
+.proposal-card {
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+  padding: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.proposal-card label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 550;
+  color: var(--fg);
+}
+
+.proposal-card ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.proposal-diff {
+  display: block;
+  color: var(--fg-secondary);
+  font-size: 12px;
+}
+
+.proposal-append {
+  font-size: 12px;
+  color: var(--fg-secondary);
+  border-left: 2px solid var(--hairline-strong);
+  padding-left: 10px;
+}
+
+.proposal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.np-error {
+  color: var(--sem-red);
+  font-size: 12.5px;
+}
+
+.composer-skills {
+  padding: 8px 16px 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-top: 1px solid var(--hairline);
+  flex-shrink: 0;
+}
+
+.skill-chip {
+  min-height: 26px;
+  padding: 2px 9px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: var(--fg-secondary);
+  background: transparent;
+}
+
+.skill-chip:hover:not(:disabled) {
+  border-color: var(--fg);
+  color: var(--fg);
+}
+
+.skill-chip.chosen {
+  background: var(--inv-bg);
+  color: var(--inv-fg);
+  border-color: var(--inv-bg);
+}
+
+.chat-input {
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+  background: var(--bg);
+}
+
+.chat-input-box {
+  border: 1px solid var(--hairline-strong);
+  border-radius: 10px;
+  padding: 9px 11px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.16s var(--ease-apple);
+}
+
+.chat-input-box:focus-within {
+  border-color: var(--fg);
+}
+
+.chat-input textarea {
+  width: 100%;
+  min-height: 40px;
+  max-height: 140px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  resize: none;
+  font-size: 13px;
+  line-height: 1.55;
+  background: transparent;
+}
+
+.chat-input textarea:focus {
+  border: none;
+  outline: none;
+}
+
+.chat-input-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chat-input button[type="submit"] {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  margin-left: auto;
+}
+
+@media (max-width: 980px) {
+  .project-page.with-assist {
+    grid-template-columns: 1fr;
+  }
+  .pp-assist {
+    border-left: none;
+    border-top: 1px solid var(--hairline);
+    min-height: 360px;
+  }
+}

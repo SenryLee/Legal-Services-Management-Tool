@@ -13,10 +13,10 @@ import {
 } from 'lucide-react'
 import type { RecordSummary, WorkspaceSnapshot } from '../domain'
 import { ALL_DOCK_NAV, type DockNavKey, type UiPrefs } from '../storage/ui-prefs'
-import BrandLogo from './BrandLogo'
+import { BrandLogo } from './BrandLogo'
 import NavButton from './NavButton'
-import ProjectTree from './projects/ProjectTree'
-import WorkspaceSearch from './WorkspaceSearch'
+import ProjectTree from '../features/projects/ProjectTree'
+import { WorkspaceSearch } from './WorkspaceSearch'
 
 interface Props {
   collapsed: boolean
