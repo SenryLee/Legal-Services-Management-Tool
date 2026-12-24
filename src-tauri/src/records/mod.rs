@@ -839,7 +839,7 @@ pub fn unlink_project(root: &Path, link_id: &str) -> AppResult<RecordChanges> {
 
 #[test]
 fn interrupted_calendar_batch_preserves_external_edits_and_both_versions() {
-    let vault = crate::record_tests::Vault::new();
+    let vault = tests::Vault::new();
     let root = &vault.0;
     let fields = serde_json::json!({"title":"项目","delivery_deadline":"2026-12-16"});
     let result = create(
@@ -890,3 +890,6 @@ fn interrupted_calendar_batch_preserves_external_edits_and_both_versions() {
         .diagnostics
         .is_empty());
 }
+
+#[cfg(test)]
+pub(crate) mod tests;

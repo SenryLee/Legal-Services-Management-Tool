@@ -353,3 +353,10 @@ pub fn search_bodies(root: &Path, query: &str) -> AppResult<Vec<String>> {
 pub(crate) fn automation_snapshot(root: &Path) -> AppResult<WorkspaceSnapshot> {
     Ok(Index::scan(root, None)?.snapshot())
 }
+
+pub fn active_root() -> Option<PathBuf> {
+    ACTIVE
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|idx| idx.root.clone()))
+}

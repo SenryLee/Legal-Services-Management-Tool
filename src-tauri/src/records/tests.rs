@@ -1,14 +1,14 @@
-use super::*;
 use crate::record_index::{self, with_index, Refresh};
 use crate::workspace::{read_record, record_by_id, render_markdown};
+use crate::*;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-pub(super) struct Vault(pub(super) PathBuf);
+pub(crate) struct Vault(pub(crate) PathBuf);
 
 impl Vault {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let root = std::env::temp_dir().join(format!(
             "legalbiz-记录测试-{}-{}-{}",

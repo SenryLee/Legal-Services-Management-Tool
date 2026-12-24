@@ -1,4 +1,4 @@
-use super::*;
+use crate::*;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -57,7 +57,7 @@ fn assert_consistent(root: &Path) {
 
 #[test]
 fn skills_seed_toggle_and_prompt_composition() {
-    let vault = record_tests::Vault::new();
+    let vault = crate::records::tests::Vault::new();
     let root = &vault.0;
     let ws: String = root.to_string_lossy().into();
     let skills = skills::list_skills(ws.clone()).unwrap();
@@ -126,7 +126,7 @@ fn skills_seed_toggle_and_prompt_composition() {
 
 #[test]
 fn external_project_stays_in_place_and_supports_updates() {
-    let vault = record_tests::Vault::new();
+    let vault = crate::records::tests::Vault::new();
     let root = &vault.0;
     let ext = ExtDir::new("外部项目");
     fs::write(ext.0.join("起诉状草稿.md"), "客户发来的材料").unwrap();
@@ -168,7 +168,7 @@ fn external_project_stays_in_place_and_supports_updates() {
 
 #[test]
 fn unlink_keeps_files_and_retires_calendar_events() {
-    let vault = record_tests::Vault::new();
+    let vault = crate::records::tests::Vault::new();
     let root = &vault.0;
     let ext = ExtDir::new("解除链接");
     fs::write(ext.0.join("证据清单.txt"), "原件").unwrap();
@@ -206,7 +206,7 @@ fn unlink_keeps_files_and_retires_calendar_events() {
 
 #[test]
 fn readding_ready_folder_registers_without_rewrite() {
-    let vault = record_tests::Vault::new();
+    let vault = crate::records::tests::Vault::new();
     let root = &vault.0;
     let ext = ExtDir::new("重新登记");
     add(root, &ext.0, "litigation");
@@ -225,7 +225,7 @@ fn readding_ready_folder_registers_without_rewrite() {
 
 #[test]
 fn create_project_folder_builds_skeleton_and_undo_removes_it() {
-    let vault = record_tests::Vault::new();
+    let vault = crate::records::tests::Vault::new();
     let root = &vault.0;
     let result = projects::create_project_folder(
         root.to_string_lossy().into(),
@@ -256,7 +256,7 @@ fn create_project_folder_builds_skeleton_and_undo_removes_it() {
 
 #[test]
 fn adopt_preserves_body_and_undo_restores_exact_bytes() {
-    let vault = record_tests::Vault::new();
+    let vault = crate::records::tests::Vault::new();
     let root = &vault.0;
     let ext = ExtDir::new("收养档案");
     let original = "立项材料清单\n\n- 起诉状初稿\n- 证据目录\n";
@@ -285,7 +285,7 @@ fn adopt_preserves_body_and_undo_restores_exact_bytes() {
 
 #[test]
 fn registration_guards_reject_unsuitable_targets() {
-    let vault = record_tests::Vault::new();
+    let vault = crate::records::tests::Vault::new();
     let root = &vault.0;
     let ext = ExtDir::new("守卫");
     let ws: String = root.to_string_lossy().into();
@@ -338,7 +338,7 @@ fn registration_guards_reject_unsuitable_targets() {
 
 #[test]
 fn moved_link_reports_diagnostic_and_relocate_restores() {
-    let vault = record_tests::Vault::new();
+    let vault = crate::records::tests::Vault::new();
     let root = &vault.0;
     let ext = ExtDir::new("搬家");
     add(root, &ext.0, "litigation");
@@ -375,7 +375,7 @@ fn moved_link_reports_diagnostic_and_relocate_restores() {
 
 #[test]
 fn in_workspace_folder_uses_link_key_and_stays_quiet() {
-    let vault = record_tests::Vault::new();
+    let vault = crate::records::tests::Vault::new();
     let root = &vault.0;
     let dir = root.join("专项顾问工作");
     fs::create_dir_all(&dir).unwrap();
@@ -398,7 +398,7 @@ fn in_workspace_folder_uses_link_key_and_stays_quiet() {
 
 #[test]
 fn auto_ensure_creates_undoes_and_respects_toggle() {
-    let vault = record_tests::Vault::new();
+    let vault = crate::records::tests::Vault::new();
     let root = &vault.0;
     let ws: String = root.to_string_lossy().into();
     // 标准分类文件夹下的裸文件夹 + watch_dirs 指定的自定义分类文件夹。
@@ -414,7 +414,7 @@ fn auto_ensure_creates_undoes_and_respects_toggle() {
     config.projects.watch_dirs = vec!["归档池/非诉旧案".into()];
     save_config(ws.clone(), config).unwrap();
 
-    let result = projects::auto_ensure_project_indexes(ws.clone()).unwrap();
+    let result = projects::template::auto_ensure_project_indexes(ws.clone()).unwrap();
     assert_eq!(result.ensured.len(), 4);
     let token = result.undo_token.expect("建档后应有撤销凭证");
     assert_eq!(result.changes.upserted.len(), 4);
@@ -452,22 +452,23 @@ fn auto_ensure_creates_undoes_and_respects_toggle() {
     let mut config = load_snapshot(root).unwrap().config;
     config.projects.auto_ensure_index = false;
     save_config(ws.clone(), config).unwrap();
-    let result = projects::auto_ensure_project_indexes(ws.clone()).unwrap();
+    let result = projects::template::auto_ensure_project_indexes(ws.clone()).unwrap();
     assert!(result.ensured.is_empty() && result.undo_token.is_none());
     assert!(!root.join("matters/诉讼/甲合同纠纷/index.md").exists());
 }
 
 #[test]
 fn index_template_shapes_new_project_body() {
-    let vault = record_tests::Vault::new();
+    let vault = crate::records::tests::Vault::new();
     let root = &vault.0;
     let ws: String = root.to_string_lossy().into();
     // 没有模板时先返回内置默认。
-    assert!(projects::read_index_template(ws.clone())
+    assert!(projects::template::read_index_template(ws.clone())
         .unwrap()
         .contains("办案记录"));
 
-    projects::save_index_template(ws.clone(), "# {{title}} 立卷\n\n- 初始记录\n".into()).unwrap();
+    projects::template::save_index_template(ws.clone(), "# {{title}} 立卷\n\n- 初始记录\n".into())
+        .unwrap();
     let dir = root.join("matters/诉讼").join("模板案");
     fs::create_dir_all(&dir).unwrap();
     projects::ensure_project_index(
@@ -483,17 +484,17 @@ fn index_template_shapes_new_project_body() {
     assert!(raw.contains("## 案件摘要"), "诉讼正文仍由卷宗结构包裹");
 
     // 恢复默认：文件删除，读回来是内置文本。
-    projects::reset_index_template(ws.clone()).unwrap();
+    projects::template::reset_index_template(ws.clone()).unwrap();
     assert!(!root.join(".legalbiz/templates/index.md").exists());
     assert_eq!(
-        projects::read_index_template(ws).unwrap(),
+        projects::template::read_index_template(ws).unwrap(),
         projects::DEFAULT_INDEX_TEMPLATE
     );
 }
 
 #[test]
 fn invalid_or_duplicate_project_never_changes_files_or_registry() {
-    let vault = record_tests::Vault::new();
+    let vault = crate::records::tests::Vault::new();
     let root = &vault.0;
     let ext = ExtDir::new("异常档案");
     let path = ext.0.join("index.md");
@@ -532,7 +533,7 @@ fn invalid_or_duplicate_project_never_changes_files_or_registry() {
 
 #[test]
 fn relocation_requires_original_identity_even_after_reopening() {
-    let vault = record_tests::Vault::new();
+    let vault = crate::records::tests::Vault::new();
     let root = &vault.0;
     let ext = ExtDir::new("失联");
     let other = ExtDir::new("错误位置");
@@ -581,7 +582,7 @@ fn relocation_requires_original_identity_even_after_reopening() {
 
 #[test]
 fn first_prompt_seeds_skills_and_respects_disabled_selection() {
-    let vault = record_tests::Vault::new();
+    let vault = crate::records::tests::Vault::new();
     let name = "更新台账".to_string();
     assert!(
         skills::compose_system_prompt(&vault.0, None, std::slice::from_ref(&name))

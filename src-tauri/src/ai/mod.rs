@@ -1,3 +1,4 @@
+pub mod agent;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -9,7 +10,7 @@ use tauri::Manager;
 mod decision;
 pub use decision::*;
 
-type AppResult<T> = Result<T, String>;
+use crate::AppResult;
 
 const KEYCHAIN_SERVICE: &str = "com.legalbiz.ai";
 
@@ -416,7 +417,7 @@ fn chat_request(
         return request;
     }
     let id = if session.is_empty() {
-        crate::ai_agent::new_session_id()
+        crate::ai::agent::new_session_id()
     } else {
         session.to_owned()
     };

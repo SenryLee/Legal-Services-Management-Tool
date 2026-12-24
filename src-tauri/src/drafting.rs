@@ -3,7 +3,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-type AppResult<T> = Result<T, String>;
+use crate::AppResult;
 
 // ---------------------------------------------------------------------------
 // Data types
@@ -719,7 +719,7 @@ pub fn drafting_save_draft(
                 "recordId":related_record_id,"createdAt":now_label()});
             let location = format!(
                 ".legalbiz/draft-sources/{}.json",
-                crate::ai_agent::new_session_id()
+                crate::ai::agent::new_session_id()
             );
             let saved = crate::workspace::safe_join_relative(&root, &location)
                 .and_then(|target| crate::workspace::write_json(&target, &receipt));
@@ -748,7 +748,7 @@ mod tests {
 
     #[test]
     fn rescan_updates_placeholders_preserving_custom_labels_and_skips_broken_files() {
-        let vault = crate::record_tests::Vault::new();
+        let vault = crate::records::tests::Vault::new();
         let ws = vault.0.to_string_lossy().to_string();
         let dir = super::templates_dir(&ws).unwrap();
         std::fs::create_dir_all(&dir).unwrap();

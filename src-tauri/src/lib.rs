@@ -5,7 +5,6 @@ use std::fs;
 use tauri::Manager;
 
 mod ai;
-mod ai_agent;
 mod attachments;
 mod automations;
 mod config;
@@ -501,7 +500,7 @@ pub fn run() {
             automations::start(app.handle().clone());
             Ok(())
         })
-        .manage(ai_agent::AgentSessions::default())
+        .manage(ai::agent::AgentSessions::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             automations::automation,
@@ -578,10 +577,10 @@ pub fn run() {
             drafting::drafting_update_metadata,
             drafting::drafting_save_draft,
             ai::ai_agent_chat,
-            ai_agent::ai_agent_run,
-            ai_agent::ai_agent_confirm,
-            ai_agent::ai_archive_scan,
-            ai_agent::ai_archive_execute,
+            ai::agent::ai_agent_run,
+            ai::agent::ai_agent_confirm,
+            ai::agent::ai_archive_scan,
+            ai::agent::ai_archive_execute,
             tools::fs_tools::agent_list_dir,
             tools::fs_tools::agent_read_document,
             tools::fs_tools::agent_stat_file,
@@ -597,10 +596,10 @@ pub fn run() {
             skills::save_skill,
             skills::toggle_skill,
             skills::delete_skill,
-            ai_agent::agent_session_start,
-            ai_agent::agent_session_send,
-            ai_agent::agent_session_confirm,
-            ai_agent::agent_session_end,
+            ai::agent::agent_session_start,
+            ai::agent::agent_session_send,
+            ai::agent::agent_session_confirm,
+            ai::agent::agent_session_end,
             records::undo_assistant,
             projects::create_project_folder,
             projects::remove_project_link,
@@ -608,17 +607,11 @@ pub fn run() {
             projects::ensure_project_index,
             projects::undo_project_action,
             projects::list_project_files,
-            projects::auto_ensure_project_indexes,
-            projects::read_index_template,
-            projects::save_index_template,
-            projects::reset_index_template,
+            projects::template::auto_ensure_project_indexes,
+            projects::template::read_index_template,
+            projects::template::save_index_template,
+            projects::template::reset_index_template,
         ])
         .run(tauri::generate_context!())
         .expect("error while running legalbiz app");
 }
-
-#[cfg(test)]
-mod record_tests;
-
-#[cfg(test)]
-mod project_tests;

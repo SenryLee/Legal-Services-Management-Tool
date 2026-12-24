@@ -148,7 +148,7 @@ fn scan(lib: &mut Library, force: bool) {
             continue;
         };
         let version = hash(&bytes);
-        let Some(metadata) = metadata_for_new_docx(path, crate::ai_agent::new_session_id()) else {
+        let Some(metadata) = metadata_for_new_docx(path, crate::ai::agent::new_session_id()) else {
             lib.errors.push(relative);
             continue;
         };
@@ -224,7 +224,7 @@ fn register(root: &Path, change: Option<Change>) -> AppResult<Vec<Library>> {
         Some(Change::Add { path }) => {
             let p = validate(&path, "")?;
             libs.push(Library {
-                id: crate::ai_agent::new_session_id(),
+                id: crate::ai::agent::new_session_id(),
                 name: p.file_name().unwrap_or_default().to_string_lossy().into(),
                 path: p,
                 enabled: true,
@@ -389,7 +389,7 @@ mod tests {
 
     #[test]
     fn folders_survive_renames_and_reject_stale_references() {
-        let vault = crate::record_tests::Vault::new();
+        let vault = crate::records::tests::Vault::new();
         let root = vault.0.canonicalize().unwrap();
         let a = root.join("甲/模板");
         let b = root.join("乙/模板");
@@ -477,8 +477,8 @@ mod tests {
 
     #[test]
     fn rule_is_scoped_to_one_workspace_and_can_be_reset() {
-        let first = crate::record_tests::Vault::new();
-        let other = crate::record_tests::Vault::new();
+        let first = crate::records::tests::Vault::new();
+        let other = crate::records::tests::Vault::new();
         let path = first.0.to_string_lossy().into_owned();
         let rule = serde_json::from_value(serde_json::json!({
             "kind":"授权委托书","version":"1","purpose":"律所文书","party":"自然人","disabled":true
@@ -501,7 +501,7 @@ mod tests {
     #[test]
     fn draft_origin_is_written_to_workspace_without_changing_word() {
         use base64::Engine;
-        let vault = crate::record_tests::Vault::new();
+        let vault = crate::records::tests::Vault::new();
         let reference = serde_json::json!({"id":"L014","version":"abc","title":"民事起诉状"});
         let draft = crate::drafting::drafting_save_draft(
             vault.0.to_string_lossy().into_owned(),

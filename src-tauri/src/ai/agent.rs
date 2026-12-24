@@ -1288,7 +1288,7 @@ pub fn agent_session_end(
 #[cfg(test)]
 mod session_tests {
     use super::*;
-    use crate::{record_tests::Vault, records, workspace::record_by_id};
+    use crate::{records, records::tests::Vault, workspace::record_by_id};
     use serde_json::json;
 
     #[test]

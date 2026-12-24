@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-type AppResult<T> = Result<T, String>;
+use crate::AppResult;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -162,32 +162,106 @@ pub fn delete_attachment(
     fs::remove_file(&canon_target).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub fn open_path_in_finder(path: String) -> AppResult<()> {
-    let p = PathBuf::from(&path);
-    if !p.exists() {
-        return Err(format!("路径不存在：{}", path));
+pub fn validate_open_path(target: &Path, allowed_roots: &[PathBuf]) -> AppResult<PathBuf> {
+    if !target.exists() {
+        return Err(format!("路径不存在：{}", target.display()));
     }
+    if allowed_roots.is_empty() {
+        return Err("安全拦截：当前未打开有效工作区，拒绝打开外部路径。".into());
+    }
+    for root in allowed_roots {
+        if let Ok(canon) = crate::tools::safety::path_containment_check(target, root) {
+            return Ok(canon);
+        }
+    }
+    Err(format!(
+        "安全拦截：路径 {} 不在允许的工作区或已登记项目目录内。",
+        target.display()
+    ))
+}
+
+fn collect_allowed_open_roots(workspace_path: Option<&str>) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    let ws = workspace_path
+        .and_then(|p| crate::normalize_workspace_path_public(p).ok())
+        .or_else(crate::record_index::active_root);
+    if let Some(root) = ws {
+        if let Ok(registry) = crate::projects::load(&root) {
+            for link in registry.links {
+                let p = PathBuf::from(&link.dir);
+                if p.exists() {
+                    roots.push(p);
+                }
+            }
+        }
+        if let Ok(config) = crate::workspace::read_or_create_config(&root) {
+            if !config.drafting.template_dir.trim().is_empty() {
+                let custom_tpl = &config.drafting.template_dir;
+                let p = PathBuf::from(custom_tpl);
+                if p.exists() {
+                    roots.push(p);
+                }
+            }
+        }
+        roots.push(root);
+    }
+    roots
+}
+
+#[tauri::command]
+pub fn open_path_in_finder(path: String, workspace_path: Option<String>) -> AppResult<()> {
+    let p = PathBuf::from(&path);
+    let allowed = collect_allowed_open_roots(workspace_path.as_deref());
+    let checked = validate_open_path(&p, &allowed)?;
     #[cfg(target_os = "macos")]
     {
         Command::new("open")
-            .arg(&p)
+            .arg(&checked)
             .spawn()
             .map_err(|e| e.to_string())?;
     }
     #[cfg(target_os = "windows")]
     {
         Command::new("explorer")
-            .arg(&p)
+            .arg(&checked)
             .spawn()
             .map_err(|e| e.to_string())?;
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         Command::new("xdg-open")
-            .arg(&p)
+            .arg(&checked)
             .spawn()
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod open_path_tests {
+    use super::*;
+
+    #[test]
+    fn open_path_allows_workspace_and_registered_roots_and_rejects_escape() {
+        let base = std::env::temp_dir().join(format!("legalbiz-open-path-{}", std::process::id()));
+        let ws = base.join("ws");
+        let ext = base.join("ext-project");
+        let outside = base.join("secret.txt");
+        let ws_file = ws.join("cases/a.md");
+        let ext_file = ext.join("doc.docx");
+        fs::create_dir_all(ws_file.parent().unwrap()).unwrap();
+        fs::create_dir_all(&ext).unwrap();
+        fs::write(&ws_file, "ok").unwrap();
+        fs::write(&ext_file, "ok").unwrap();
+        fs::write(&outside, "secret").unwrap();
+
+        let allowed = vec![ws.clone(), ext.clone()];
+        assert!(validate_open_path(&ws_file, &allowed).is_ok());
+        assert!(validate_open_path(&ext_file, &allowed).is_ok());
+        assert!(validate_open_path(&outside, &allowed).is_err());
+        assert!(validate_open_path(&ws.join("../secret.txt"), &allowed).is_err());
+        assert!(validate_open_path(&ws_file, &[]).is_err());
+
+        let _ = fs::remove_dir_all(&base);
+    }
 }

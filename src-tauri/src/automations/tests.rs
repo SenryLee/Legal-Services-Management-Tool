@@ -1,5 +1,5 @@
 use super::*;
-use crate::{record_tests::Vault, RecordSummary};
+use crate::{records::tests::Vault, RecordSummary};
 fn task() -> Task {
     parse(&json!({"id":"1","revision":1,"name":"测试","original":"","instruction":"检查","project":"","rule":"daily","skills":[],"ai":false,"window":7,"quiet":false,"plan":{"kind":"daily","start":"2026-12-21","time":"08:30:00","interval":1,"days":[5],"day":31},"state":"已启用","next":null,"reason":""})).unwrap()
 }
