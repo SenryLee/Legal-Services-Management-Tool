@@ -1,10 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bot,
-  ChevronDown,
-  ChevronRight,
   FilePenLine,
-  FileText,
   FolderKanban,
   Loader2,
   Paperclip,
@@ -13,21 +10,23 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { FIELD_OPTION_PRESETS, type AISettings, type ModuleKey, type RecordSummary, type WorkspaceSnapshot } from '../../domain'
+import { type AISettings, type ModuleKey, type RecordSummary, type WorkspaceSnapshot } from '../../domain'
 import { deleteRecord, getRecordDetail, updateRecord } from '../../storage/records'
 import { openInFinder } from '../../storage/attachments'
 import { mergeChanges } from '../../storage/changes'
 import { buildRelationIndex, prepareRecord, type RelationTarget } from '../../shared/relations'
 import { collectSchedules } from '../../shared/calendar'
-import { confirmAction, formatBytes, formatDateLabel, friendlyError, isClosedStatus } from '../../shared/utils'
+import { confirmAction, formatDateLabel, friendlyError, isClosedStatus } from '../../shared/utils'
 import { analyzeClientConflicts, isAiReady, openWorkspace } from '../../storage'
 import DynamicForm from '../DynamicForm'
-import ConflictAnalyzer from '../ConflictAnalyzer'
+import { ProjectConflictStrip } from './ProjectConflictStrip'
+import { buildFileTree } from './project-file-tree'
+import { FileTreeItem } from './ProjectFileTree'
 import AttachmentDrawer from '../AttachmentDrawer'
 import LitigationCaseOrganizer from '../LitigationCaseOrganizer'
 import AssistantPane from './AssistantPane'
 import CaseNotesPane from './CaseNotesPane'
-import { listProjectFiles, removeProjectLink, type ProjectFileEntry } from '../../storage/projects'
+import { listProjectFiles, removeProjectLink } from '../../storage/projects'
 
 interface Props {
   snapshot: WorkspaceSnapshot
@@ -48,89 +47,6 @@ interface Props {
   ) => void
   onClose: () => void
   onDirtyChange?: (dirty: boolean) => void
-}
-
-interface FileNode {
-  name: string
-  path: string
-  isDir: boolean
-  size: number
-  extension: string
-  children: FileNode[]
-}
-
-const CONFLICT_OPTIONS = FIELD_OPTION_PRESETS.conflict_check?.conclusion ?? [
-  '未检查',
-  '无冲突',
-  '需进一步核查',
-  '存在冲突',
-  '已拒绝接案',
-  '已取得豁免/同意',
-]
-
-const buildFileTree = (entries: ProjectFileEntry[]): FileNode[] => {
-  const root: FileNode = { name: '', path: '', isDir: true, size: 0, extension: '', children: [] }
-  for (const entry of entries) {
-    const segments = entry.path.split('/').filter(Boolean)
-    let node = root
-    for (let index = 0; index < segments.length; index++) {
-      const segment = segments[index]
-      const isDir = index < segments.length - 1
-      let child = node.children.find(item => item.name === segment && item.isDir === isDir)
-      if (!child) {
-        child = {
-          name: segment,
-          path: segments.slice(0, index + 1).join('/'),
-          isDir,
-          size: isDir ? 0 : entry.size,
-          extension: isDir ? '' : entry.extension,
-          children: [],
-        }
-        node.children.push(child)
-      }
-      node = child
-    }
-  }
-  const sort = (node: FileNode) => {
-    node.children.sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name, 'zh'))
-    node.children.forEach(sort)
-  }
-  sort(root)
-  return root.children
-}
-
-function FileTreeItem({ node, depth, base }: { node: FileNode; depth: number; base: string }) {
-  const [open, setOpen] = useState(depth < 1)
-  if (node.isDir) {
-    return (
-      <div className="file-node">
-        <button
-          type="button"
-          className="file-row folder"
-          style={{ paddingLeft: 6 + depth * 14 }}
-          onClick={() => setOpen(!open)}
-        >
-          <ChevronRight size={13} className={open ? 'rotated' : ''} />
-          <span className="file-name">{node.name}</span>
-          <span className="file-meta">{node.children.length}</span>
-        </button>
-        {open && node.children.map(child => <FileTreeItem key={child.path} node={child} depth={depth + 1} base={base} />)}
-      </div>
-    )
-  }
-  return (
-    <button
-      type="button"
-      className="file-row"
-      style={{ paddingLeft: 6 + depth * 14 }}
-      title={`${node.path} · ${formatBytes(node.size)}`}
-      onClick={() => void openInFinder(`${base}/${node.path}`)}
-    >
-      <FileText size={13} />
-      <span className="file-name">{node.name}</span>
-      <span className="file-meta">{formatBytes(node.size)}</span>
-    </button>
-  )
 }
 
 export default function ProjectPage(props: Props) {
@@ -444,57 +360,22 @@ export default function ProjectPage(props: Props) {
         {/* Tab 2: Overview & Fields + Top Conflict Status Bar */}
         {activeTab === 'overview' && (
           <div className="pp-tab-scroll" inert={saving}>
-            {/* Top-Level Hairline Conflict Status Strip */}
-            <section className="pp-conflict-strip" aria-label="利益冲突状态">
-              <div className="pp-conflict-row">
-                <div className="pp-conflict-summary">
-                  <span className="pp-conflict-label">是否存在利冲</span>
-                  <span className={`sem-dot ${conflictDotClass}`} />
-                  <strong>
-                    {conflictStatus ||
-                      (conflictHits.length === 0 ? '未发现冲突' : hasBlockConflict ? '疑似存在冲突' : '有候选待核查')}
-                  </strong>
-                  <span className="muted">
-                    · 自动比对命中 {conflictHits.length} 条
-                  </span>
-                </div>
-                <div className="pp-conflict-controls">
-                  <button
-                    type="button"
-                    className="ghost"
-                    onClick={() => setConflictOpen(v => !v)}
-                  >
-                    {conflictOpen ? '收起比对' : '查看比对'}
-                    {conflictOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                  </button>
-                  <select
-                    aria-label="人工利冲结论"
-                    value={conflictStatus}
-                    onChange={e => {
-                      setForm(prev => ({ ...prev, conflict_status: e.target.value }))
-                      setDirty(true)
-                    }}
-                  >
-                    <option value="">人工结论：未核查</option>
-                    {CONFLICT_OPTIONS.map(opt => (
-                      <option key={opt} value={opt}>
-                        结论：{opt}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              {conflictOpen && (
-                <div className="pp-conflict-detail">
-                  <ConflictAnalyzer
-                    records={snapshot.records.filter(r => r.path !== recordPath)}
-                    proposedClient={allClientParties}
-                    opposingParties={allOpposingParties}
-                    relatedParties={allRelatedParties}
-                  />
-                </div>
-              )}
-            </section>
+            <ProjectConflictStrip
+              conflictStatus={conflictStatus}
+              conflictDotClass={conflictDotClass}
+              conflictHitsCount={conflictHits.length}
+              hasBlockConflict={hasBlockConflict}
+              conflictOpen={conflictOpen}
+              onToggleOpen={() => setConflictOpen(v => !v)}
+              onChangeStatus={status => {
+                setForm(prev => ({ ...prev, conflict_status: status }))
+                setDirty(true)
+              }}
+              otherRecords={snapshot.records.filter(r => r.path !== recordPath)}
+              allClientParties={allClientParties}
+              allOpposingParties={allOpposingParties}
+              allRelatedParties={allRelatedParties}
+            />
 
             <DynamicForm
               fields={definition.fields}

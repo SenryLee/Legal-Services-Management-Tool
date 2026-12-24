@@ -792,115 +792,75 @@ pub async fn ai_archive_scan(
     })
 }
 
+fn archive_action_from_value(a: &serde_json::Value) -> ArchiveAction {
+    ArchiveAction {
+        kind: a["kind"].as_str().unwrap_or("move").to_string(),
+        source: a["source"].as_str().unwrap_or("").to_string(),
+        target_dir: a["target_dir"].as_str().unwrap_or("").to_string(),
+        suggested_name: a["suggested_name"].as_str().unwrap_or("").to_string(),
+        reasoning: a["reasoning"].as_str().unwrap_or("").to_string(),
+    }
+}
+
+fn parse_actions_from_json(raw: &str) -> Option<Vec<ArchiveAction>> {
+    let val = serde_json::from_str::<serde_json::Value>(raw).ok()?;
+    let actions = val["actions"].as_array()?;
+    Some(actions.iter().map(archive_action_from_value).collect())
+}
+
+fn extract_fenced_json_block(text: &str) -> Option<&str> {
+    let fenced = text.find("```json").or_else(|| text.find("```"))?;
+    let after_fence = &text[fenced..];
+    let start = after_fence.find('\n')?;
+    let content = &after_fence[start + 1..];
+    let end = content.find("```")?;
+    Some(&content[..end])
+}
+
+fn extract_first_json_object(text: &str) -> Option<&str> {
+    let start = text.find('{')?;
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escape = false;
+    for (i, ch) in text[start..].char_indices() {
+        if in_string {
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        if ch == '"' {
+            in_string = true;
+            continue;
+        }
+        if ch == '{' {
+            depth += 1;
+        } else if ch == '}' {
+            depth -= 1;
+            if depth == 0 {
+                return Some(&text[start..start + i + 1]);
+            }
+        }
+    }
+    None
+}
+
 /// Parse the archive plan from LLM response text.
 fn parse_archive_plan(text: &str) -> Result<Vec<ArchiveAction>, String> {
     let trimmed = text.trim();
-
-    // Direct parse
-    if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
-        if let Some(actions) = val["actions"].as_array() {
-            return actions
-                .iter()
-                .map(|a| {
-                    Ok(ArchiveAction {
-                        kind: a["kind"].as_str().unwrap_or("move").to_string(),
-                        source: a["source"].as_str().unwrap_or("").to_string(),
-                        target_dir: a["target_dir"].as_str().unwrap_or("").to_string(),
-                        suggested_name: a["suggested_name"].as_str().unwrap_or("").to_string(),
-                        reasoning: a["reasoning"].as_str().unwrap_or("").to_string(),
-                    })
-                })
-                .collect();
-        }
+    if let Some(actions) = parse_actions_from_json(trimmed) {
+        return Ok(actions);
     }
-
-    // Try extracting JSON from markdown code block
-    if let Some(fenced) = trimmed.find("```json").or_else(|| trimmed.find("```")) {
-        let after_fence = &trimmed[fenced..];
-        if let Some(start) = after_fence.find('\n') {
-            let content = &after_fence[start + 1..];
-            if let Some(end) = content.find("```") {
-                let inner = &content[..end];
-                if let Ok(val) = serde_json::from_str::<serde_json::Value>(inner) {
-                    if let Some(actions) = val["actions"].as_array() {
-                        return actions
-                            .iter()
-                            .map(|a| {
-                                Ok(ArchiveAction {
-                                    kind: a["kind"].as_str().unwrap_or("move").to_string(),
-                                    source: a["source"].as_str().unwrap_or("").to_string(),
-                                    target_dir: a["target_dir"].as_str().unwrap_or("").to_string(),
-                                    suggested_name: a["suggested_name"]
-                                        .as_str()
-                                        .unwrap_or("")
-                                        .to_string(),
-                                    reasoning: a["reasoning"].as_str().unwrap_or("").to_string(),
-                                })
-                            })
-                            .collect();
-                    }
-                }
-            }
-        }
+    if let Some(actions) = extract_fenced_json_block(trimmed).and_then(parse_actions_from_json) {
+        return Ok(actions);
     }
-
-    // Find first { } block
-    if let Some(start) = trimmed.find('{') {
-        let mut depth = 0;
-        let mut in_string = false;
-        let mut escape = false;
-        for (i, ch) in trimmed[start..].char_indices() {
-            if in_string {
-                if escape {
-                    escape = false;
-                } else if ch == '\\' {
-                    escape = true;
-                } else if ch == '"' {
-                    in_string = false;
-                }
-                continue;
-            }
-            if ch == '"' {
-                in_string = true;
-                continue;
-            }
-            if ch == '{' {
-                depth += 1;
-            } else if ch == '}' {
-                depth -= 1;
-                if depth == 0 {
-                    let candidate = &trimmed[start..start + i + 1];
-                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(candidate) {
-                        if let Some(actions) = val["actions"].as_array() {
-                            return actions
-                                .iter()
-                                .map(|a| {
-                                    Ok(ArchiveAction {
-                                        kind: a["kind"].as_str().unwrap_or("move").to_string(),
-                                        source: a["source"].as_str().unwrap_or("").to_string(),
-                                        target_dir: a["target_dir"]
-                                            .as_str()
-                                            .unwrap_or("")
-                                            .to_string(),
-                                        suggested_name: a["suggested_name"]
-                                            .as_str()
-                                            .unwrap_or("")
-                                            .to_string(),
-                                        reasoning: a["reasoning"]
-                                            .as_str()
-                                            .unwrap_or("")
-                                            .to_string(),
-                                    })
-                                })
-                                .collect();
-                        }
-                    }
-                    break;
-                }
-            }
-        }
+    if let Some(actions) = extract_first_json_object(trimmed).and_then(parse_actions_from_json) {
+        return Ok(actions);
     }
-
     Err(format!(
         "无法从响应中解析归档计划：{}",
         truncate_str(text, 500)
@@ -1410,5 +1370,39 @@ mod session_tests {
             .body
             .unwrap()
             .contains("后续编辑"));
+    }
+}
+
+#[cfg(test)]
+mod archive_plan_tests {
+    use super::*;
+
+    #[test]
+    fn parse_archive_plan_handles_direct_fenced_and_embedded_json() {
+        let direct = serde_json::json!({
+            "actions": [{
+                "kind": "move",
+                "source": "a.pdf",
+                "target_dir": "01_起诉",
+                "suggested_name": "起诉状.pdf",
+                "reasoning": "起诉材料"
+            }]
+        })
+        .to_string();
+
+        let r1 = parse_archive_plan(&direct).unwrap();
+        assert_eq!(r1.len(), 1);
+        assert_eq!(r1[0].target_dir, "01_起诉");
+
+        let fenced = format!("说明如下：\n```json\n{direct}\n```\n完成");
+        let r2 = parse_archive_plan(&fenced).unwrap();
+        assert_eq!(r2.len(), 1);
+        assert_eq!(r2[0].suggested_name, "起诉状.pdf");
+
+        let embedded = format!("前缀文本 {direct} 后缀");
+        let r3 = parse_archive_plan(&embedded).unwrap();
+        assert_eq!(r3.len(), 1);
+
+        assert!(parse_archive_plan("无 JSON 响应").is_err());
     }
 }

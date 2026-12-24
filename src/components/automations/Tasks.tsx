@@ -10,28 +10,19 @@ import { automation, emptyLibrary, type Run, type Library } from '../../storage/
 import {
   candidate,
   describe,
-  frequencies,
   polishGuide,
   template,
   templates,
   validPlan,
-  type Plan,
   type Rule,
   type Task,
 } from '../../storage/task-draft'
+import { TaskListSection } from './TaskListSection'
+import { TaskRunDetail } from './TaskRunDetail'
+import { stamp } from './task-format'
+import { TaskTimingEditor } from './TaskTimingEditor'
 import './tasks.css'
 
-const stamp = (ts: number | null) =>
-  ts
-    ? new Date(ts * 1000).toLocaleString('zh-CN', {
-        year: 'numeric',
-        month: 'numeric',
-        day: 'numeric',
-        weekday: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    : '—'
 type Props = {
   root: string
   records: RecordSummary[]
@@ -40,73 +31,6 @@ type Props = {
   onChat: (text: string, project: string) => void
   ready: boolean
   configure: () => void
-}
-const days = ['一', '二', '三', '四', '五', '六', '日']
-function Timing({ plan: p, set }: { plan: Plan; set: (plan: Plan) => void }) {
-  function change(patch: Partial<Plan>) {
-    set({ ...p, ...patch })
-  }
-  return (
-    <div className="at-line">
-      <select
-        aria-label="执行周期"
-        value={p.kind}
-        onChange={(e) => change({ kind: e.target.value as Plan['kind'] })}
-      >
-        {Object.entries(frequencies).map(([k, v]) => (
-          <option key={k} value={k}>
-            {v}
-          </option>
-        ))}
-      </select>
-      {p.kind === 'weekly' &&
-        days.map((s, i) => (
-          <button
-            key={s}
-            aria-pressed={p.days.includes(i + 1)}
-            onClick={() =>
-              change({
-                days: p.days.includes(i + 1) ? p.days.filter((x) => x !== i + 1) : [...p.days, i + 1].sort(),
-              })
-            }
-          >
-            {s}
-          </button>
-        ))}
-      {['once', 'hours', 'days'].includes(p.kind) && (
-        <input
-          type="date"
-          aria-label="开始日期"
-          value={p.start}
-          onChange={(e) => change({ start: e.target.value })}
-        />
-      )}
-      {['hours', 'days'].includes(p.kind) && (
-        <label>
-          间隔
-          <input
-            type="number"
-            min={1}
-            value={p.interval}
-            onChange={(e) => change({ interval: +e.target.value })}
-          />
-        </label>
-      )}
-      {p.kind === 'monthly' && (
-        <label>
-          每月
-          <input type="number" min={1} max={31} value={p.day} onChange={(e) => change({ day: +e.target.value })} />
-          日（无该日跳过）
-        </label>
-      )}
-      <input
-        aria-label="执行时间"
-        type="time"
-        value={p.time.slice(0, 5)}
-        onChange={(e) => change({ time: e.target.value + ':00' })}
-      />
-    </div>
-  )
 }
 export default function Tasks({ root, records, request, onOpen, onChat, ready, configure }: Props) {
   const [lib, setLib] = useState(emptyLibrary)
@@ -612,7 +536,7 @@ export default function Tasks({ root, records, request, onOpen, onChat, ready, c
                   ))}
                 </div>
               )}
-              <Timing plan={t.plan} set={(plan) => patch({ plan })} />
+              <TaskTimingEditor plan={t.plan} set={(plan) => patch({ plan })} />
               <label>
                 <input type="checkbox" checked={t.quiet} onChange={(e) => patch({ quiet: e.target.checked })} />
                 仅有发现时提醒（异常始终显示）
@@ -638,114 +562,41 @@ export default function Tasks({ root, records, request, onOpen, onChat, ready, c
               </footer>
             </>
           ) : detail ? (
-            <>
-              <button onClick={() => showRun(null)}>返回列表</button>
-              <h3>
-                {detail.name} · {detail.state}
-              </h3>
-              <small>
-                {detail.kind} · 版本 {detail.revision} · 计划 {stamp(detail.scheduled)} · 开始{' '}
-                {stamp(detail.started)} · 结束 {stamp(detail.ended)} · 跳过 {detail.skipped} 期
-              </small>
-              <div className="at-note">{detail.text}</div>
-              <div className="at-line">
-                {detail.sources.map((id) => (
-                  <button
-                    key={id}
-                    onClick={() => {
-                      const list = records.filter((r) => r.id === id)
-                      if (list.length !== 1) return setError('来源已失效或编号重复')
-                      close()
-                      onOpen(list[0])
-                    }}
-                  >
-                    {id}
-                  </button>
-                ))}
-              </div>
-              <div className="at-line">
-                {source && ['失败', '中断'].includes(detail.state) && (
-                  <button onClick={() => work(() => run(source, 'retry', detail.id))}>重试</button>
-                )}
-                {source && (
-                  <button
-                    onClick={() =>
-                      work(async () => {
-                        if (await confirmAction('将本次结果带入前台助手？发送前可继续编辑。')) {
-                          close()
-                          onChat(detail.text, source.project)
-                        }
-                      })
-                    }
-                  >
-                    继续对话
-                  </button>
-                )}
-              </div>
-            </>
+            <TaskRunDetail
+              detail={detail}
+              source={source}
+              records={records}
+              onBack={() => showRun(null)}
+              onClose={close}
+              onOpen={onOpen}
+              onChat={onChat}
+              onError={setError}
+              onRetry={(task, runId) => work(() => run(task, 'retry', runId))}
+              work={work}
+            />
           ) : (
-            <>
-              <div className="at-line">
-                <input placeholder="搜索任务" value={search} onChange={(e) => setSearch(e.target.value)} />
-                <select
-                  aria-label="筛选任务"
-                  value={filter}
-                  onChange={(e) => {
-                    setHistoryId('')
-                    setFilter(e.target.value)
-                  }}
-                >
-                  {['全部', '已启用', '已暂停', '待授权', '已完成', '执行记录'].map((k) => (
-                    <option key={k}>{k}</option>
-                  ))}
-                </select>
-                <button className="primary" onClick={() => edit(template('custom', todayIso()))}>
-                  新建任务
-                </button>
-              </div>
-              {filter === '执行记录'
-                ? visibleRuns.map((r) => (
-                    <button className="at-item ghost" key={r.task + r.id} onClick={() => work(() => view(r))}>
-                      {r.unread ? '● ' : ''}
-                      {r.name} · {stamp(r.started)} · {r.kind} · {r.state}
-                    </button>
-                  ))
-                : matching.map((x) => (
-                    <article className="at-item" key={x.id}>
-                      <strong>
-                        {x.name} · {x.state}
-                      </strong>
-                      <small>
-                        {describe(x.plan)} · {projectName(x.project)} · 下次 {stamp(x.next)} · 上次{' '}
-                        {lib.runs.find((r) => r.task === x.id)?.state || '—'} {x.reason}
-                      </small>
-                      <div className="at-line">
-                        <button onClick={() => edit(x)}>{x.state === '待授权' ? '核对并授权' : '编辑'}</button>
-                        <button onClick={() => work(() => run(x, 'manual'))}>立即运行</button>
-                        {['已启用', '已暂停'].includes(x.state) && (
-                          <button onClick={() => work(() => action(x, x.state === '已启用' ? 'pause' : 'resume'))}>
-                            {x.state === '已启用' ? '暂停' : '恢复'}
-                          </button>
-                        )}
-                        <button onClick={() => edit({ ...x, id: '', revision: 0, name: x.name + ' 副本' })}>
-                          复制
-                        </button>
-                        <button
-                          onClick={() => {
-                            setFilter('执行记录')
-                            setHistoryId(x.id)
-                            setSearch('')
-                          }}
-                        >
-                          历史
-                        </button>
-                        {x.ai && <button onClick={() => work(() => action(x, 'revoke'))}>撤销授权</button>}
-                        <button onClick={() => work(() => action(x, 'delete'))}>删除</button>
-                      </div>
-                    </article>
-                  ))}
-              {!(filter === '执行记录' ? visibleRuns.length : matching.length) && <p>暂无匹配记录</p>}
-            </>
+            <TaskListSection
+              search={search}
+              filter={filter}
+              runs={lib.runs}
+              visibleRuns={visibleRuns}
+              matching={matching}
+              projectName={projectName}
+              onSearchChange={setSearch}
+              onFilterChange={(val) => {
+                setHistoryId('')
+                setFilter(val)
+              }}
+              onEdit={edit}
+              onViewRun={(r) => work(() => view(r))}
+              onRunNow={(x) => work(() => run(x, 'manual'))}
+              onAction={(x, op) => work(() => action(x, op))}
+              onShowHistory={(id) => {
+                setFilter('执行记录')
+                setHistoryId(id)
+                setSearch('')
+              }}
+            />
           )}
         </fieldset>
         {busy && <p role="status">正在处理…</p>}

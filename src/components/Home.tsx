@@ -15,7 +15,6 @@ import {
   Play,
   Plus,
   Slash,
-  Trash2,
   X,
 } from 'lucide-react'
 import { collectSchedules } from '../shared/calendar'
@@ -26,7 +25,9 @@ import type { RecordChanges } from '../storage/changes'
 import { isTauri } from '../storage/app-state'
 import { listProjectFiles, type ProjectFileEntry } from '../storage/projects'
 import { readFileAsText } from '../storage/file-reader'
-import Tasks from './automations/Tasks'
+import { buildMonthGrid, SCHEDULE_INTENT_RE, type ComposerAttachment, type PopoverKind, type ProjectMaterialRef } from './home/home-calendar'
+import { HomeRightRail } from './home/HomeRightRail'
+import { HomeModelPopover, HomeSkillPopover } from './home/HomeSkillModelPopovers'
 import { template, type Task } from '../storage/task-draft'
 import AssistantPane from './projects/AssistantPane'
 import { localSkills, skillLabel } from '../shared/routing'
@@ -43,43 +44,6 @@ import {
   type ShortcutItem,
   type UiPrefs,
 } from '../storage/ui-prefs'
-
-const SCHEDULE_INTENT_RE =
-  /(每天|每日|每周[一二三四五六日天]|每月\s*\d+\s*[日号]?|每隔\s*\d+\s*(小时|天)|定时(执行|提醒|巡检|汇总|检查|发送))/
-
-const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
-
-interface ComposerAttachment {
-  id: string
-  kind: 'file' | 'folder'
-  name: string
-  path?: string
-  excerpt?: string
-  size?: number
-}
-
-interface ProjectMaterialRef {
-  id: string
-  projectTitle: string
-  name: string
-  relativePath: string
-  fullPath: string
-}
-
-type PopoverKind = null | 'attach' | 'mention' | 'skill' | 'model'
-
-function buildMonthGrid(year: number, monthIndex: number) {
-  const firstDay = new Date(year, monthIndex, 1)
-  const startOffset = (firstDay.getDay() + 6) % 7
-  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate()
-  const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7
-  return Array.from({ length: totalCells }, (_, idx) => {
-    const day = idx - startOffset + 1
-    if (day < 1 || day > daysInMonth) return null
-    const iso = `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
-    return { day, iso }
-  })
-}
 
 export default function Home({
   records,
@@ -898,100 +862,31 @@ export default function Home({
                   </div>
                 )}
 
-                {/* / Inline Skill Loader Popover + Auto-Match Toggle */}
                 {popover === 'skill' && (
-                  <div className="composer-popover composer-popover-lg" role="dialog" aria-label="加载法律技能">
-                    <div className="popover-auto-row">
-                      <div>
-                        <strong>自动匹配技能</strong>
-                        <small>发送时根据问题自动加载最合适的已启用技能</small>
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={uiPrefs.autoMatchSkills}
-                        className={'mono-switch' + (uiPrefs.autoMatchSkills ? ' on' : '')}
-                        onClick={() => onUpdateUiPrefs({ autoMatchSkills: !uiPrefs.autoMatchSkills })}
-                      />
-                    </div>
-
-                    <input
-                      autoFocus
-                      className="popover-search"
-                      placeholder="输入关键词筛选技能…"
-                      value={skillQuery}
-                      onChange={e => setSkillQuery(e.target.value)}
-                    />
-
-                    <div className="popover-section">
-                      {filteredSkills.map(s => {
-                        const activeSkill = skills.includes(s.id)
-                        return (
-                          <button
-                            key={s.id}
-                            type="button"
-                            className={'popover-item' + (activeSkill ? ' chosen' : '')}
-                            onClick={() => toggleSkill(s.id)}
-                          >
-                            <span className="popover-skill-copy">
-                              <strong>/{s.name}</strong>
-                              <small>{s.description}</small>
-                            </span>
-                            {activeSkill && <Check size={12} />}
-                          </button>
-                        )
-                      })}
-                      {!filteredSkills.length && (
-                        <p className="popover-empty">
-                          {available.length ? '没有匹配的已启用技能' : '当前未启用任何技能，可在侧栏「技能」开启'}
-                        </p>
-                      )}
-                    </div>
-                  </div>
+                  <HomeSkillPopover
+                    uiPrefs={uiPrefs}
+                    skillQuery={skillQuery}
+                    filteredSkills={filteredSkills}
+                    availableCount={available.length}
+                    selectedSkills={skills}
+                    onToggleAutoMatch={() => onUpdateUiPrefs({ autoMatchSkills: !uiPrefs.autoMatchSkills })}
+                    onSkillQueryChange={setSkillQuery}
+                    onToggleSkill={toggleSkill}
+                  />
                 )}
 
-                {/* Model Selector Popover */}
                 {popover === 'model' && (
-                  <div className="composer-popover composer-popover-right" role="dialog" aria-label="选择模型">
-                    <div className="popover-section">
-                      <div className="popover-label">当前模型服务</div>
-                      {(Object.keys(PROVIDER_PRESETS) as Array<keyof typeof PROVIDER_PRESETS>).map(key => {
-                        const preset = PROVIDER_PRESETS[key]
-                        const isCur = aiSettings.provider === key
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            className={'popover-item' + (isCur ? ' chosen' : '')}
-                            onClick={() => {
-                              onAiSettings({
-                                ...aiSettings,
-                                provider: key,
-                                baseUrl: key === aiSettings.provider ? aiSettings.baseUrl : preset.baseUrl,
-                                model: key === aiSettings.provider ? aiSettings.model : preset.model,
-                              })
-                              setPopover(null)
-                            }}
-                          >
-                            <span>{preset.label}</span>
-                            {isCur && <Check size={12} />}
-                          </button>
-                        )
-                      })}
-                    </div>
-                    <div className="popover-section popover-section-top">
-                      <button
-                        type="button"
-                        className="popover-item"
-                        onClick={() => {
-                          setPopover(null)
-                          onConfigureAi()
-                        }}
-                      >
-                        <span>配置 API 密钥与参数…</span>
-                      </button>
-                    </div>
-                  </div>
+                  <HomeModelPopover
+                    aiSettings={aiSettings}
+                    onSelectProvider={next => {
+                      onAiSettings(next)
+                      setPopover(null)
+                    }}
+                    onConfigureAi={() => {
+                      setPopover(null)
+                      onConfigureAi()
+                    }}
+                  />
                 )}
               </div>
             </div>
@@ -999,193 +894,43 @@ export default function Home({
         )}
       </section>
 
-      {/* Right Column: Court Calendar + Todos / Scheduled Tasks Overview */}
-      <aside className="home-right-rail" aria-label="开庭日历与定时任务">
-        <div className="rail-upper">
-          <section className="mini-calendar-block">
-            <div className="rail-section-head">
-              <button
-                type="button"
-                className="rail-title-btn"
-                title="展开完整日程月历"
-                onClick={() => onNavigate('calendar_event')}
-              >
-                开庭日历 · {calMonth + 1}月
-              </button>
-              <div className="mini-cal-nav">
-                <button type="button" className="icon-ctl-sm" aria-label="上个月" onClick={() => shiftMonth(-1)}>
-                  <ChevronLeft size={13} />
-                </button>
-                <button type="button" className="icon-ctl-sm" aria-label="下个月" onClick={() => shiftMonth(1)}>
-                  <ChevronRight size={13} />
-                </button>
-              </div>
-            </div>
-
-            <div className="mini-cal-grid">
-              {WEEKDAYS.map(w => (
-                <span key={w} className="mini-cal-dow">
-                  {w}
-                </span>
-              ))}
-              {monthCells.map((cell, idx) =>
-                cell ? (
-                  <button
-                    key={cell.iso}
-                    type="button"
-                    className={
-                      'mini-cal-day' +
-                      (cell.iso === selectedDay ? ' selected' : '') +
-                      (cell.iso === today && cell.iso !== selectedDay ? ' is-today' : '')
-                    }
-                    onClick={() => setSelectedDay(cell.iso)}
-                  >
-                    <span>{cell.day}</span>
-                    {scheduleDates.has(cell.iso) && <span className="mini-cal-dot" aria-hidden="true" />}
-                  </button>
-                ) : (
-                  <span key={`empty-${idx}`} className="mini-cal-empty" />
-                ),
-              )}
-            </div>
-
-            <div className="mini-cal-agenda">
-              {selectedSchedules.length > 0 ? (
-                selectedSchedules.slice(0, 3).map(item => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    className="mini-agenda-item"
-                    onClick={() => onOpen(item.record)}
-                  >
-                    <span className="mini-agenda-time">{item.time || item.type}</span>
-                    <span className="mini-agenda-title">{item.title}</span>
-                  </button>
-                ))
-              ) : upcomingSchedules.length > 0 ? (
-                upcomingSchedules.slice(0, 2).map(item => (
-                  <button
-                    key={item.key}
-                    type="button"
-                    className="mini-agenda-item"
-                    onClick={() => onOpen(item.record)}
-                  >
-                    <span className="mini-agenda-time">
-                      {item.date ? item.date.slice(5).replace('-', '/') : '待定'}
-                    </span>
-                    <span className="mini-agenda-title">{item.title}</span>
-                  </button>
-                ))
-              ) : (
-                <p className="rail-empty-hint">{selectedDay.slice(5).replace('-', '/')} 暂无开庭或日程</p>
-              )}
-            </div>
-          </section>
-
-          <section className="rail-todos-block">
-            <div className="rail-section-head">
-              <span className="rail-kicker">待办</span>
-              <button
-                type="button"
-                className="icon-ctl-sm"
-                title="新增一条待办"
-                aria-label="新增待办"
-                onClick={() => setAddingTodo(true)}
-              >
-                <Plus size={13} />
-              </button>
-            </div>
-
-            {addingTodo && (
-              <form
-                className="todo-inline-form"
-                onSubmit={e => {
-                  e.preventDefault()
-                  commitTodo()
-                }}
-              >
-                <input
-                  autoFocus
-                  value={todoDraft}
-                  onChange={e => setTodoDraft(e.target.value)}
-                  onBlur={commitTodo}
-                  onKeyDown={e => {
-                    if (e.key === 'Escape') {
-                      setTodoDraft('')
-                      setAddingTodo(false)
-                    }
-                  }}
-                  placeholder="输入待办事项，回车确认…"
-                />
-              </form>
-            )}
-
-            <div className="todo-list">
-              {todos.map(item => (
-                <div key={item.id} className={'todo-item' + (item.done ? ' done' : '')}>
-                  <button
-                    type="button"
-                    className="todo-check-btn"
-                    aria-pressed={item.done}
-                    onClick={() => toggleTodo(item.id)}
-                  >
-                    <span className="todo-box">{item.done && <Check size={10} strokeWidth={2.5} />}</span>
-                    <span className="todo-text">{item.text}</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-ctl-sm todo-del"
-                    aria-label="删除待办"
-                    onClick={() => removeTodo(item.id)}
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-              ))}
-
-              {!todos.length &&
-                !addingTodo &&
-                (lateSchedules.length > 0 || upcomingSchedules.length > 0 ? (
-                  [...lateSchedules.slice(0, 2), ...upcomingSchedules.slice(0, 2)].slice(0, 3).map(item => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      className="todo-record-hint"
-                      onClick={() => onOpen(item.record)}
-                    >
-                      <span className="todo-box" />
-                      <span className="todo-text">{item.title}</span>
-                      <span className={item.date && item.date < today ? 'todo-due late' : 'todo-due'}>
-                        {item.date ? item.date.slice(5).replace('-', '/') : ''}
-                      </span>
-                    </button>
-                  ))
-                ) : (
-                  <button type="button" className="rail-empty-btn" onClick={() => setAddingTodo(true)}>
-                    暂无待办，点 + 快速记录
-                  </button>
-                ))}
-            </div>
-          </section>
-        </div>
-
-        <div className="rail-lower">
-          <Tasks
-            root={workspacePath}
-            request={request}
-            ready={aiReady}
-            configure={onConfigureAi}
-            records={records}
-            onOpen={onOpen}
-            onChat={(value, id) => {
-              setChat(null)
-              setSkills([])
-              setScope(records.find(r => r.id === id)?.path ?? '')
-              setText('请根据以下定时任务结果继续办理，修改前先提案。\n' + value)
-            }}
-          />
-        </div>
-      </aside>
+      <HomeRightRail
+        workspacePath={workspacePath}
+        records={records}
+        today={today}
+        calMonth={calMonth}
+        monthCells={monthCells}
+        selectedDay={selectedDay}
+        scheduleDates={scheduleDates}
+        selectedSchedules={selectedSchedules}
+        upcomingSchedules={upcomingSchedules}
+        lateSchedules={lateSchedules}
+        todos={todos}
+        addingTodo={addingTodo}
+        todoDraft={todoDraft}
+        request={request}
+        aiReady={aiReady}
+        onNavigate={onNavigate}
+        onOpen={onOpen}
+        onConfigureAi={onConfigureAi}
+        onShiftMonth={shiftMonth}
+        onSelectDay={setSelectedDay}
+        onStartAddTodo={() => setAddingTodo(true)}
+        onTodoDraftChange={setTodoDraft}
+        onCommitTodo={commitTodo}
+        onCancelTodo={() => {
+          setTodoDraft('')
+          setAddingTodo(false)
+        }}
+        onToggleTodo={toggleTodo}
+        onRemoveTodo={removeTodo}
+        onTaskChat={(value, id) => {
+          setChat(null)
+          setSkills([])
+          setScope(records.find(r => r.id === id)?.path ?? '')
+          setText('请根据以下定时任务结果继续办理，修改前先提案。\n' + value)
+        }}
+      />
     </div>
   )
 }

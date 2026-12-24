@@ -2,27 +2,17 @@ import { logWarn } from './shared/logger'
 import {
   AlertTriangle,
   CalendarDays,
-  ChevronsUpDown,
   FileText,
-  FolderOpen,
   Inbox,
   LogOut,
-  Moon,
-  MoreHorizontal,
-  PanelLeft,
-  Plus,
-  RefreshCw,
-  Settings2,
   Sparkles,
   StickyNote,
-  Sun,
   Table2,
   X,
 } from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import './App.css'
 import './projects.css'
-import { BrandLogo } from './components/BrandLogo'
 import { defaultAiSettings, MODULE_ORDER, type ModuleKey, type RecordSummary, type WorkspaceSnapshot } from './domain'
 import {
   checkWorkspaceExists,
@@ -41,16 +31,14 @@ import {
 } from './storage'
 import { mergeChanges, type RecordChanges } from './storage/changes'
 import { refreshChanges } from './storage/records'
-import { emptyRecords, moduleIcons } from './shared/constants'
+import { emptyRecords } from './shared/constants'
 import { confirmAction, friendlyError } from './shared/utils'
 import { matchesText, useBodyMatches } from './shared/search'
-import { WorkspaceSearch } from './components/WorkspaceSearch'
-import NavButton from './components/NavButton'
+import { AppDialogs } from './components/AppDialogs'
+import { AppSidebar } from './components/AppSidebar'
 import Onboarding, { WorkspaceChooser } from './components/Onboarding'
 import { automation } from './storage/automations'
 import Home from './components/Home'
-import ProjectTree from './components/projects/ProjectTree'
-import AddProjectDialog from './components/projects/AddProjectDialog'
 import { autoEnsureProjectIndexes, undoProjectAction } from './storage/projects'
 import {
   ALL_DOCK_NAV,
@@ -531,209 +519,48 @@ export default function App() {
 
   return (
     <main className={'app-shell' + (collapsed ? ' compact' : '') + (isTauri() ? ' is-tauri' : '')}>
-      <aside className="sidebar">
-        {/* 1. Brand Logo Header (手绘顶部 Logo) */}
-        <div className="sidebar-brand" data-tauri-drag-region>
-          <div className="brand-row">
-            <button
-              type="button"
-              className="brand-home"
-              title="返回工作台"
-              onClick={() => void go('home')}
-            >
-              <BrandLogo size={collapsed ? 'sm' : 'md'} />
-              <span className="brand-title">法律工作站</span>
-            </button>
-            <div className="brand-tools">
-              {!collapsed && (
-                <button
-                  type="button"
-                  className="icon-ctl-sm"
-                  aria-label="重读工作区"
-                  title="重读工作区 Markdown"
-                  disabled={busy}
-                  onClick={reload}
-                >
-                  <RefreshCw className={busy ? 'spinning' : ''} size={14} />
-                </button>
-              )}
-              <button
-                type="button"
-                className="icon-ctl-sm"
-                title={collapsed ? '展开侧边栏 (⌘\\)' : '收起侧边栏 (⌘\\)'}
-                aria-label="切换侧边栏"
-                onClick={() => setCollapsed(!collapsed)}
-              >
-                <PanelLeft size={14} />
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* 2. Workspace Switcher + Inline Search (手绘：工作区 ← 支持搜索) */}
-        {!collapsed && (
-          <div className="sidebar-workspace">
-            <button
-              type="button"
-              className="workspace-switch"
-              disabled={busy}
-              onClick={() => {
-                setPath('')
-                switching.current?.showModal()
-              }}
-              title={'切换工作区 · ' + workspace}
-            >
-              <span className="workspace-switch-left">
-                <FolderOpen size={14} />
-                <span>{config.workspaceName}</span>
-              </span>
-              <ChevronsUpDown size={13} />
-            </button>
-            <WorkspaceSearch
-              snapshot={snapshot}
-              onSelect={openRecord}
-              filterValue={sidebarFilter}
-              onFilterChange={setSidebarFilter}
-            />
-          </div>
-        )}
-
-        {/* 3. Project Folders Tree (手绘：项目文件夹) */}
-        {!collapsed && (
-          <ProjectTree
-            records={records}
-            filterQuery={sidebarFilter}
-            activeId={active === 'project' ? project?.id : intent?.action === 'edit' && inModule ? intent.id : undefined}
-            onOpen={openRecord}
-            onAdd={() => adding.current?.showModal()}
-          />
-        )}
-
-        {/* 4. Customizable Bottom Dock + User & Settings (手绘底部导航区) */}
-        <div ref={dockRef} className="sidebar-dock">
-          {moreOpen && (
-            <div className="more-popover" role="menu" aria-label="更多模块与自定义">
-              <div className="more-popover-title">更多模块（点击固定到侧栏）</div>
-              {unpinnedNav.map(item => {
-                const Icon = dockIcons[item.key]
-                return (
-                  <div className="more-popover-row" key={item.key}>
-                    <button type="button" className="ghost more-open" onClick={() => openDockKey(item.key)}>
-                      <Icon size={14} />
-                      <span>{item.label}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="more-pin"
-                      title="固定到侧栏"
-                      onClick={() => togglePin(item.key)}
-                    >
-                      固定
-                    </button>
-                  </div>
-                )
-              })}
-              {!unpinnedNav.length && (
-                <div className="more-popover-title" style={{ color: 'var(--fg-secondary)' }}>
-                  全部模块已固定到侧栏
-                </div>
-              )}
-              <div className="more-popover-divider" />
-              <div className="more-popover-row">
-                <button
-                  type="button"
-                  className="ghost more-open"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    creating.current?.showModal()
-                  }}
-                >
-                  <Plus size={14} />
-                  <span>快速新建记录…</span>
-                </button>
-              </div>
-              <div className="more-popover-row">
-                <button
-                  type="button"
-                  className="ghost more-open"
-                  onClick={() => {
-                    setMoreOpen(false)
-                    setTab('general')
-                    void go('settings')
-                  }}
-                >
-                  <Settings2 size={14} />
-                  <span>自定义侧栏与外观…</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {uiPrefs.pinnedNav.map(key => {
-            const meta = ALL_DOCK_NAV.find(item => item.key === key)
-            if (!meta) return null
-            return (
-              <NavButton
-                key={key}
-                active={isDockActive(key)}
-                icon={dockIcons[key]}
-                label={meta.label}
-                onClick={() => openDockKey(key)}
-              />
-            )
-          })}
-
-          <button
-            type="button"
-            className={'nav-item dock-more-btn' + (moreOpen ? ' active' : '')}
-            title="更多模块与自定义"
-            onClick={() => setMoreOpen(v => !v)}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
-              <MoreHorizontal size={15} />
-              <span>更多</span>
-            </span>
-            <span className="dock-more-hint">自定义</span>
-          </button>
-
-          <div className="sidebar-user-row">
-            <button
-              type="button"
-              className="user-pill"
-              title="执业资料与称呼"
-              onClick={() => {
-                setTab('general')
-                void go('settings')
-              }}
-            >
-              <span className="user-avatar" aria-hidden="true">
-                {userInitial}
-              </span>
-              <span className="user-name">{uiPrefs.profile.name}</span>
-            </button>
-            <div className="footer-actions">
-              <button
-                type="button"
-                className="icon-ctl-sm"
-                title={resolvedTheme === 'dark' ? '切换为白底主题' : '切换为黑底主题'}
-                aria-label="切换黑白主题"
-                onClick={() => updateUiPrefs({ theme: resolvedTheme === 'dark' ? 'light' : 'dark' })}
-              >
-                {resolvedTheme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
-              </button>
-              <button
-                type="button"
-                className={'icon-ctl-sm' + (active === 'settings' ? ' active' : '')}
-                title="设置"
-                aria-label="设置"
-                onClick={() => void go('settings')}
-              >
-                <Settings2 size={14} />
-              </button>
-            </div>
-          </div>
-        </div>
-      </aside>
+      <AppSidebar
+        collapsed={collapsed}
+        busy={busy}
+        workspace={workspace}
+        snapshot={snapshot}
+        records={records}
+        sidebarFilter={sidebarFilter}
+        activeTreeId={active === 'project' ? project?.id : intent?.action === 'edit' && inModule ? intent.id : undefined}
+        activePage={active}
+        moreOpen={moreOpen}
+        dockRef={dockRef}
+        uiPrefs={uiPrefs}
+        unpinnedNav={unpinnedNav}
+        dockIcons={dockIcons}
+        resolvedTheme={resolvedTheme}
+        userInitial={userInitial}
+        isDockActive={isDockActive}
+        onGoHome={() => void go('home')}
+        onReload={reload}
+        onToggleCollapse={() => setCollapsed(!collapsed)}
+        onOpenWorkspaceSwitcher={() => {
+          setPath('')
+          switching.current?.showModal()
+        }}
+        onSidebarFilterChange={setSidebarFilter}
+        onOpenRecord={openRecord}
+        onOpenAddProject={() => adding.current?.showModal()}
+        onOpenDockKey={openDockKey}
+        onTogglePin={togglePin}
+        onToggleMore={() => setMoreOpen(v => !v)}
+        onQuickCreate={() => {
+          setMoreOpen(false)
+          creating.current?.showModal()
+        }}
+        onOpenGeneralSettings={() => {
+          setMoreOpen(false)
+          setTab('general')
+          void go('settings')
+        }}
+        onOpenSettings={() => void go('settings')}
+        onToggleTheme={() => updateUiPrefs({ theme: resolvedTheme === 'dark' ? 'light' : 'dark' })}
+      />
 
       <section className="main-panel">
         {isTauri() && <div className="tauri-drag-strip" data-tauri-drag-region />}
@@ -933,64 +760,14 @@ export default function App() {
         {toast}
       </dialog>
 
-      <dialog
-        className="app-dialog create-dialog"
-        ref={creating}
-        aria-label="新建记录"
-        onClick={e => {
-          if (e.target === e.currentTarget) creating.current?.close()
-        }}
-      >
-        <div className="dialog-head">
-          <h2>快速新建记录</h2>
-          <button
-            type="button"
-            aria-label="取消新建"
-            className="ghost icon-ctl-sm"
-            onClick={() => creating.current?.close()}
-          >
-            <X size={15} />
-          </button>
-        </div>
-        <div className="create-grid">
-          {MODULE_ORDER.map(key => {
-            const Icon = moduleIcons[key]
-            return (
-              <button
-                type="button"
-                className="ghost create-choice"
-                key={key}
-                onClick={() => {
-                  creating.current?.close()
-                  void go(key, { action: 'create' })
-                }}
-              >
-                <span className="create-choice-icon" aria-hidden="true">
-                  <Icon size={16} />
-                </span>
-                <span>{config.modules[key].label}</span>
-              </button>
-            )
-          })}
-        </div>
-      </dialog>
-
-      <dialog
-        className="app-dialog add-project-dialog"
-        ref={adding}
-        aria-label="添加项目文件夹"
-        onClick={e => {
-          if (e.target === e.currentTarget) adding.current?.close()
-        }}
-      >
-        <button aria-label="取消添加" className="ghost dismiss" onClick={() => adding.current?.close()}>
-          <X size={16} />
-        </button>
-        <div className="dialog-head">
-          <h2>添加项目文件夹</h2>
-        </div>
-        <AddProjectDialog key={workspace} snapshot={snapshot} onApplied={applyProjectChanges} />
-      </dialog>
+      <AppDialogs
+        creatingRef={creating}
+        addingRef={adding}
+        workspace={workspace}
+        snapshot={snapshot}
+        onCreateModule={key => void go(key, { action: 'create' })}
+        onAppliedProjectChanges={applyProjectChanges}
+      />
 
       {showAiSetup && (
         <Suspense fallback={null}>
