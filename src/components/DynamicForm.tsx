@@ -1,6 +1,8 @@
 import { useId, useRef, useState } from 'react'
-import { ArrowUpRight } from 'lucide-react'
+import { ArrowUpRight, Plus, X } from 'lucide-react'
 import type { FieldDefinition, ModuleKey } from '../domain'
+
+const MULTI_PARTY_KEYS = new Set(['our_parties', 'opposing_parties', 'third_parties', 'related_parties', 'opponents'])
 import {
   relationOptionsForField,
   relationIdKey,
@@ -98,6 +100,12 @@ export default function DynamicForm({
                 onSelect={selectReference}
                 onOpen={onOpenReference}
               />
+            ) : MULTI_PARTY_KEYS.has(field.key) ? (
+              <MultiPartyInput
+                label={field.label}
+                value={String(value[field.key] ?? '')}
+                onChange={(next) => setValue(field.key, next)}
+              />
             ) : field.type === 'long_text' ? (
               <textarea
                 value={String(value[field.key] ?? '')}
@@ -182,6 +190,79 @@ export default function DynamicForm({
           </label>
         )
       })}
+    </div>
+  )
+}
+
+function MultiPartyInput({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: string
+  onChange: (next: string) => void
+}) {
+  const [draft, setDraft] = useState('')
+  const items = value
+    .split(/[,\n，、；;]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+
+  const commit = (raw: string) => {
+    const added = raw
+      .split(/[,\n，、；;]/)
+      .map((item) => item.trim())
+      .filter(Boolean)
+    if (!added.length) return
+    const next = Array.from(new Set([...items, ...added]))
+    onChange(next.join('、'))
+    setDraft('')
+  }
+
+  const remove = (target: string) => {
+    onChange(items.filter((item) => item !== target).join('、'))
+  }
+
+  return (
+    <div className="multi-party-field">
+      {items.length > 0 && (
+        <div className="multi-party-chips">
+          {items.map((item) => (
+            <span key={item} className="party-chip">
+              <span>{item}</span>
+              <button
+                type="button"
+                aria-label={`移除 ${item}`}
+                onClick={() => remove(item)}
+              >
+                <X size={11} />
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="multi-party-input-row">
+        <input
+          type="text"
+          aria-label={label}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => commit(draft)}
+          onKeyDown={(e) => {
+            if ((e.key === 'Enter' || e.key === '、' || e.key === ',') && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              commit(draft)
+            }
+          }}
+          placeholder={items.length ? '继续输入主体名称，回车添加…' : '输入主体名称，支持多个（顿号或回车分隔）…'}
+        />
+        {draft.trim() && (
+          <button type="button" className="icon-ctl-sm" aria-label="添加主体" onClick={() => commit(draft)}>
+            <Plus size={12} />
+          </button>
+        )}
+      </div>
     </div>
   )
 }

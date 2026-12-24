@@ -1,3 +1,6 @@
+import { readTemplateMetadata } from './drafting'
+import { asMetadata, recommend } from './library'
+import { context, type Conditions, type TemplateRef } from '../shared/routing'
 import { invoke } from '@tauri-apps/api/core'
 import type { RecordSummary } from '../domain'
 import { isTauri } from './app-state'
@@ -19,6 +22,7 @@ export interface PendingChange {
 export interface Proposal {
   revision?: string
   read?: string
+  templateRequest?: Conditions
   recordId: string
   title: string
   changes: PendingChange[]
@@ -32,6 +36,7 @@ export interface AgentTurn {
 }
 
 export interface Outcome {
+  templates?: TemplateRef[]
   message: string
   written: boolean
   undo?: string
@@ -55,6 +60,10 @@ interface ToolCallPayload {
 
 /** 待确认的提案工具参数 → 确认卡片用的结构（旧值从当前记录回填）。 */
 function proposalFromTool(tool: ToolCallPayload, records: RecordSummary[]): Proposal {
+  if (tool.name === 'resolve_templates') {
+    return { recordId:'', title:'查找适用模板，发送文种、候选名称、版本与字段名', read: JSON.stringify(tool.arguments),
+      templateRequest: tool.arguments as Conditions, changes:[], bodyAppend:'' }
+  }
   if (tool.name !== 'propose_record_changes') {
     const reads: Record<string, string> = { search_records: '检索台账', list_dir: '列出目录', stat_file: '查看文件信息', read_document: '读取文件', get_case_context: '读取项目档案' }
     return { recordId: '', title: reads[tool.name] ?? '不支持的操作', read: JSON.stringify(tool.arguments), changes: [], bodyAppend: '' }
@@ -88,7 +97,7 @@ export async function startSession(options: {
       projectPath: options.projectPath ?? null,
       selectedSkills: options.selectedSkills ?? [],
     })
-    return { sessionId: started.sessionId, skillsLoaded: started.skillsLoaded }
+    return { sessionId: started.sessionId, skillsLoaded: started.skillsLoaded, projectPath: options.projectPath }
   }
   return {
     sessionId: 'demo-' + crypto.randomUUID(),
@@ -113,9 +122,34 @@ export async function sendSessionMessage(
 export async function confirmSession(handle: SessionHandle, turn: AgentTurn, indices: number[],
   workspacePath: string, records: RecordSummary[]): Promise<{ outcomes: Outcome[]; changes?: RecordChanges }> {
   if (isTauri()) {
-    const approved = indices.map(index => ({ index, revision: turn.proposals[index].revision }))
+    const approved = []
+    const links = new Map<number, TemplateRef[]>()
+    for (const index of indices) {
+      const { revision, templateRequest } = turn.proposals[index]
+      if (!templateRequest) { approved.push({ index, revision }); continue }
+      const project = records.find(r => r.path && r.path === handle.projectPath)
+      if (handle.projectPath && !project) throw Error('项目已变更，请重新打开。')
+      const request = { ...templateRequest }
+      const fields = context('', project)
+      const conflict = (['cause','stage','role'] as const).some(key => fields[key] && request[key] && request[key] !== fields[key])
+      for (const k of ['cause','stage','role'] as const) if (fields[k]) request[k] = fields[k]
+      const found = conflict ? { missing:['请求条件与项目不一致，请核对'], groups:[] } : await recommend(workspacePath, request, project, '', true)
+      const variables = new Map<string,string>()
+      for (const g of found.groups) for (const t of g.items.slice(0,5)) {
+        const metadata = t.item ? await readTemplateMetadata(workspacePath,t.item) : asMetadata(t)
+        variables.set(t.id, metadata.variables.map(v => v.label).join('、') || '仅模板副本')
+      }
+      const templates = found.missing.length ? '待确认 ' + found.missing.join('、') : found.groups.map(g =>
+        (g.items.length === 1 ? '匹配 ' : '请用户选择 ') + g.items.slice(0,5).map(t =>
+          [g.items.length > 1 && g.selected === t ? '建议核对 ' + t.title : t.title, t.purpose, t.id, t.version.slice(0,12), variables.get(t.id)].join(' · ')
+        ).join(' / ')).join('；') || '缺适用模板，请用户提供，禁止自行替换。'
+      if (new TextEncoder().encode(templates).length <= 32000) {
+        links.set(index, found.groups.flatMap(g => g.items.slice(0,5).map(({ id, title, version }) => ({ id, title, version }))))
+      }
+      approved.push({ index, templates })
+    }
     const outcomes = await invoke<Outcome[]>('agent_session_confirm', { sessionId: handle.sessionId, batch: turn.batch, approved })
-    return { outcomes }
+    return { outcomes: outcomes.map((o, index) => ({ ...o, templates: links.get(index) })) }
   }
   return demoConfirm(handle, indices.includes(0), workspacePath, records)
 }

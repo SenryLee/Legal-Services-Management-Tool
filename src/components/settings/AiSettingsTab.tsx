@@ -5,6 +5,7 @@ import { MODULE_ORDER, PROVIDER_PRESETS } from '../../domain'
 import { aiTestConnection, DEFAULT_AI_SYSTEM_PROMPT, isAiReady, isTauri, saveAiSettings } from '../../storage'
 import { confirmAction, friendlyError } from '../../shared/utils'
 import { hasSavedAiKey } from '../../storage/ai'
+import DecisionSettingsPanel, { GoModels } from './DecisionSettings'
 import PromptPreview from './PromptPreview'
 
 const endpoint = (settings: AISettings) =>
@@ -138,6 +139,7 @@ export default function AiSettingsTab({
               onChange={event => update({ model: event.target.value })}/>
           </label>
         </div>
+        {draft.provider === 'opencode-go' && <GoModels type="chat" select={model => update({ model })}/>}
         {oldModel && <div className="ai-legacy">当前使用旧版模型名称。
           <button type="button" onClick={() => update({ model: preset.model })}>改用 {preset.model}</button>
         </div>}
@@ -169,6 +171,7 @@ export default function AiSettingsTab({
             {busy ? '处理中…' : '测试并保存'}
           </button>
         </div>
+        <DecisionSettingsPanel/>
         <details className="ai-advanced">
           <summary>高级设置与提示词</summary>
           <p className="muted">{preset.help}</p>

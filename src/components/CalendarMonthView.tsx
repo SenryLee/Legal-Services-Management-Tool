@@ -35,12 +35,14 @@ export default function CalendarMonthView({
   records,
   month,
   setMonth,
+  onSelectedDateChange,
   className = '',
   onEdit,
 }: {
   records: RecordSummary[]
   month: string
   setMonth: (month: string) => void
+  onSelectedDateChange?: (date: string) => void
   className?: string
   onEdit?: (record: RecordSummary) => void
 }) {
@@ -56,6 +58,10 @@ export default function CalendarMonthView({
       current.startsWith(month) ? current : initialSelectedDate,
     )
   }, [month, parsedMonth, initialSelectedDate])
+
+  useEffect(() => {
+    onSelectedDateChange?.(selectedDate)
+  }, [selectedDate, onSelectedDateChange])
 
   const recordsByDate = useMemo(() => {
     const next: Record<string, RecordSummary[]> = {}

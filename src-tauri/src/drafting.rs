@@ -44,6 +44,7 @@ pub struct TemplateMetadata {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TemplateListItem {
+    pub version: String,
     pub id: String,
     pub title: String,
     pub description: String,
@@ -134,6 +135,12 @@ fn status_for_metadata(meta: &TemplateMetadata) -> String {
     }
 }
 
+fn template_version(path: &std::path::Path) -> String {
+    fs::read(path)
+        .map(|bytes| crate::template_libraries::hash(&bytes))
+        .unwrap_or_default()
+}
+
 fn template_item_from_meta(
     docx_path: PathBuf,
     meta_path: PathBuf,
@@ -155,6 +162,7 @@ fn template_item_from_meta(
         original_filename: meta.original_filename.clone(),
         created_at: meta.created_at.clone(),
         category: meta.category.clone(),
+        version: template_version(&docx_path),
         docx_path: docx_path.to_string_lossy().to_string(),
         meta_path: meta_path.to_string_lossy().to_string(),
         status: status_for_metadata(&meta),
@@ -181,7 +189,7 @@ fn strip_xml_tags(input: &str) -> String {
 }
 
 fn is_placeholder_char(ch: char) -> bool {
-    ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '.')
+    ch.is_alphanumeric() || matches!(ch, '_' | '-' | '.')
 }
 
 fn placeholders_from_text(text: &str) -> Vec<String> {
@@ -241,7 +249,10 @@ fn variable_type(placeholder: &str) -> String {
     }
 }
 
-fn metadata_for_new_docx(path: &PathBuf, id: String) -> Option<TemplateMetadata> {
+pub(crate) fn metadata_for_new_docx(
+    path: &std::path::Path,
+    id: String,
+) -> Option<TemplateMetadata> {
     let file = fs::File::open(path).ok()?;
     let mut archive = zip::ZipArchive::new(file).ok()?;
     let mut doc_xml = archive.by_name("word/document.xml").ok()?;
@@ -585,6 +596,7 @@ pub fn drafting_save_template(
         original_filename: meta.original_filename.clone(),
         created_at: meta.created_at.clone(),
         category: meta.category.clone(),
+        version: template_version(&docx_path),
         docx_path: docx_path.to_string_lossy().to_string(),
         meta_path: meta_path.to_string_lossy().to_string(),
         status: status_for_metadata(&meta),
@@ -641,6 +653,7 @@ pub fn drafting_update_metadata(
         original_filename: metadata.original_filename.clone(),
         created_at: metadata.created_at.clone(),
         category: metadata.category.clone(),
+        version: template_version(&docx_path),
         docx_path: docx_path.to_string_lossy().to_string(),
         meta_path: meta_path.to_string_lossy().to_string(),
         status: status_for_metadata(&metadata),
@@ -657,6 +670,7 @@ pub fn drafting_save_draft(
     base64_data: String,
     draft_name: String,
     related_record_id: Option<String>,
+    reference: Option<serde_json::Value>,
 ) -> AppResult<String> {
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD
@@ -699,7 +713,23 @@ pub fn drafting_save_draft(
             let _ = fs::remove_file(path);
             return Err(e.to_string());
         }
-        return Ok(crate::workspace::relative_path(&root, &path).replace('\\', "/"));
+        let relative = crate::workspace::relative_path(&root, &path).replace('\\', "/");
+        if let Some(reference) = reference {
+            let receipt = serde_json::json!({"draft":relative,"template":reference,
+                "recordId":related_record_id,"createdAt":now_label()});
+            let location = format!(
+                ".legalbiz/draft-sources/{}.json",
+                crate::ai_agent::new_session_id()
+            );
+            let saved = crate::workspace::safe_join_relative(&root, &location)
+                .and_then(|target| crate::workspace::write_json(&target, &receipt));
+            if let Err(e) = saved {
+                drop(file);
+                let _ = fs::remove_file(path);
+                return Err(format!("模板来源保存失败：{e}"));
+            }
+        }
+        return Ok(relative);
     }
     Err("同名草稿过多，未覆盖原文件。".into())
 }

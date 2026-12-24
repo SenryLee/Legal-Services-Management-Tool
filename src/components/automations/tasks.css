@@ -1,27 +1,64 @@
+.at-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.at-rail .home-heading {
+  padding-bottom: 8px;
+  margin-bottom: 4px;
+  border-bottom: none;
+}
+
+.at-rail .home-heading h2 {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--fg-muted);
+  letter-spacing: 0.04em;
+}
+
 .at-rail .at-brief {
   width: 100%;
   justify-content: flex-start;
   white-space: normal;
   text-align: left;
-  min-height: 48px;
-  padding: 8px 4px;
+  min-height: 36px;
+  padding: 7px 2px;
+  border: none;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  font-size: 12.5px;
+  color: var(--fg);
 }
+
+.at-rail .at-brief:last-of-type {
+  border-bottom: none;
+}
+
+.at-rail .at-brief:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
 .at-brief span {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
 .at-brief small,
 .at-item small {
   display: block;
-  color: var(--muted);
-  margin-top: 4px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  margin-top: 2px;
 }
+
 .at-dialog.app-dialog {
-  width: min(780px, 94vw);
-  max-height: 91vh;
-  color: var(--ink);
+  width: min(760px, 94vw);
+  max-height: 90vh;
+  color: var(--fg);
 }
+
 .at-dialog fieldset {
   border: none;
   padding: 0;
@@ -32,10 +69,12 @@
   min-width: 0;
   font-size: 13px;
 }
+
 .at-dialog label {
-  font-weight: 550;
-  line-height: 2;
+  font-weight: 500;
+  line-height: 1.9;
 }
+
 .at-dialog textarea,
 .at-dialog label > input:not([type]) {
   display: block;
@@ -43,96 +82,107 @@
   font-weight: 400;
   line-height: 1.6;
 }
+
 .at-dialog textarea {
   resize: vertical;
+  min-height: 60px;
 }
+
 .at-line {
   display: flex;
   gap: 7px;
   align-items: center;
   flex-wrap: wrap;
 }
+
 .at-line button,
 .at-dialog fieldset button {
-  min-height: 32px;
-  padding: 6px 10px;
-  font-size: 13px;
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12.5px;
 }
+
 .at-line input:not([type]) {
   flex: 1;
 }
+
 .at-line select,
 .at-line input {
   width: auto;
   max-width: 100%;
-  margin-inline: 3px;
+  margin-inline: 2px;
 }
+
 .at-line select {
   max-width: 280px;
+  text-overflow: ellipsis;
 }
+
 .at-line input[type='number'] {
   width: 72px;
 }
+
 .at-dialog input[type='checkbox'] {
-  width: 16px;
+  width: 15px;
   vertical-align: middle;
   margin-right: 6px;
 }
+
 .at-dialog button[aria-pressed='true'],
 .at-dialog .at-ai {
-  color: var(--accent-deep);
-  border-color: var(--accent);
-  background: #fff4ef;
+  color: var(--inv-fg);
+  border-color: var(--inv-bg);
+  background: var(--inv-bg);
 }
+
 .at-note,
 .at-item {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.65;
 }
+
 .at-note {
   padding: 12px 14px;
-  background: #f7f5f1;
-  border-radius: 12px;
-  color: var(--ink);
-  font-size: 13px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  color: var(--fg);
+  font-size: 12.5px;
 }
+
 .at-item {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--hairline);
   padding: 12px 0;
 }
+
 .at-item .at-line {
   margin-top: 10px;
 }
-.at-dialog footer {
-  justify-content: flex-end;
-}
-.at-dialog [role='alert'],
-.at-dialog [role='status'] {
-  position: sticky;
-  bottom: 0;
-  background: white;
-  color: var(--accent-deep);
-  padding: 12px;
-}
+
 .at-dialog > header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--hairline);
 }
-.at-dialog .at-note {
-  overflow-wrap: anywhere;
+
+.at-dialog [role='alert'],
+.at-dialog [role='status'] {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg);
+  color: var(--fg);
+  padding: 10px 12px;
+  border-top: 1px solid var(--hairline);
 }
-.at-dialog textarea {
-  min-height: 60px;
-}
-.at-dialog select {
-  text-overflow: ellipsis;
-}
+
 .at-dialog footer {
   position: sticky;
   bottom: 0;
-  background: #fff;
+  background: var(--bg);
   padding: 10px 4px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--hairline);
+  justify-content: flex-end;
 }

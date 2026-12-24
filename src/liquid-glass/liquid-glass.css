@@ -1,128 +1,27 @@
 /* ==========================================================================
- * Liquid Glass Design System — Core Optical Materials & Spring Animations
- * Brand Palette derived from 法律工作站logo.png:
- *   Crimson Seal (#C92A26) · Deep Burgundy (#5A1210) · Warm Kraft (#C88C4B) · Crisp Paper (#FDFBF8)
+ * Minimal Apple Motion & Transparent Brand Logo Primitives
+ * Replaces heavy optical glass shadows with crisp hairline transitions.
  * ========================================================================== */
 
-/* --- 1. Sliding Refractive Magnifying Lens (Travel verb) --- */
 .lg-lens-track {
   position: relative;
-  isolation: isolate;
 }
 
 .lg-sliding-lens {
-  position: absolute;
-  top: 0;
-  left: 0;
-  pointer-events: none;
-  z-index: 0;
-  border-radius: 10px;
-  opacity: 0;
-  will-change: transform, width, height;
-  transform-origin: center center;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.96) 0%,
-    rgba(255, 252, 249, 0.86) 100%
-  );
-  border: 1px solid rgba(255, 255, 255, 0.92);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    inset 0 -1px 1px rgba(102, 42, 34, 0.06),
-    inset 0 0 0 1px rgba(201, 42, 38, 0.08),
-    0 2px 10px rgba(74, 20, 16, 0.08),
-    0 1px 2px rgba(74, 20, 16, 0.06);
-  -webkit-backdrop-filter: blur(12px) saturate(1.5);
-  backdrop-filter: blur(12px) saturate(1.5);
-  transition: box-shadow 0.24s var(--ease-liquid);
+  display: none;
 }
 
-.lg-sliding-lens[data-traveling="true"] {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    inset 0 -1px 2px rgba(201, 42, 38, 0.1),
-    inset 0 0 0 1px rgba(201, 42, 38, 0.14),
-    0 6px 18px rgba(124, 28, 24, 0.14),
-    0 1px 3px rgba(74, 20, 16, 0.08);
-}
-
-.lg-sliding-lens[data-settled="true"] {
-  animation: lg-lens-settle-glow 0.36s var(--ease-out) both;
-}
-
-/* Tinted crimson variant for Sidebar navigation active pill */
-.lg-sliding-lens.lg-lens-crimson {
-  border-radius: 11px;
-  background: linear-gradient(
-    180deg,
-    rgba(201, 42, 38, 0.13) 0%,
-    rgba(201, 42, 38, 0.085) 100%
-  );
-  border: 1px solid rgba(201, 42, 38, 0.2);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    inset 0 -1px 1px rgba(165, 28, 24, 0.07),
-    0 2px 10px rgba(201, 42, 38, 0.09),
-    0 1px 2px rgba(90, 18, 16, 0.05);
-}
-
-/* Underline pill variant for Settings tabs */
-.lg-sliding-lens.lg-lens-tab {
-  border-radius: 999px;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.96) 0%,
-    rgba(253, 248, 244, 0.88) 100%
-  );
-  border: 1px solid rgba(201, 42, 38, 0.16);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    inset 0 -1px 1px rgba(90, 18, 16, 0.06),
-    0 3px 10px rgba(90, 18, 16, 0.08);
-}
-
-@keyframes lg-lens-settle-glow {
-  0% {
-    filter: brightness(1.06) saturate(1.12);
-  }
-  100% {
-    filter: brightness(1) saturate(1);
-  }
-}
-
-/* --- 2. Brand Logo Optical Lens Frame --- */
+/* Transparent full-color gavel mascot — crisp on both Light and Dark */
 .brand-logo {
   position: relative;
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  overflow: hidden;
-  border-radius: 11px;
-  background: linear-gradient(155deg, #ffffff 0%, #fbf6f0 100%);
-  border: 1px solid rgba(201, 42, 38, 0.16);
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
-    inset 0 -1.5px 3px rgba(138, 34, 24, 0.09),
-    0 3px 10px rgba(120, 28, 24, 0.12),
-    0 1px 2px rgba(74, 20, 16, 0.08);
-  transition:
-    transform 0.36s var(--ease-spring),
-    box-shadow 0.28s var(--ease-liquid);
-}
-
-.brand-logo::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(
-    160deg,
-    rgba(255, 255, 255, 0.55) 0%,
-    rgba(255, 255, 255, 0.08) 42%,
-    transparent 55%,
-    rgba(200, 140, 75, 0.08) 100%
-  );
-  pointer-events: none;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  transition: transform 0.24s var(--ease-apple);
 }
 
 .brand-logo img {
@@ -130,209 +29,77 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
-  mix-blend-mode: multiply;
-  transform: scale(1.1);
   user-select: none;
   -webkit-user-drag: none;
 }
 
+[data-theme="dark"] .brand-logo img {
+  filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.28));
+}
+
 .brand-logo-sm {
-  width: 32px;
-  height: 32px;
-  padding: 2px;
-  border-radius: 10px;
+  width: 26px;
+  height: 26px;
 }
 
 .brand-logo-md {
-  width: 38px;
-  height: 38px;
-  padding: 2px;
-  border-radius: 12px;
+  width: 30px;
+  height: 30px;
 }
 
 .brand-logo-lg {
-  width: 58px;
-  height: 58px;
-  padding: 3px;
-  border-radius: 17px;
+  width: 48px;
+  height: 48px;
 }
 
 .brand-logo-hero {
-  width: 156px;
-  height: 156px;
-  padding: 6px;
-  border-radius: 36px;
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.98) 0%, rgba(253, 246, 238, 0.94) 100%);
-  border: 1.5px solid rgba(255, 255, 255, 0.85);
-  box-shadow:
-    inset 0 2px 0 rgba(255, 255, 255, 1),
-    inset 0 -3px 8px rgba(138, 34, 24, 0.12),
-    0 24px 48px -12px rgba(74, 12, 10, 0.34),
-    0 8px 20px -4px rgba(74, 12, 10, 0.2);
+  width: 96px;
+  height: 96px;
 }
 
-/* --- 3. Interactive Physics Transform & Color-Preserving Press Glow --- */
-/* Applied globally to buttons & summaries driven by LiquidGlassProvider */
-button:not(.ledger-title):not(.ledger-reference):not(.reference-chip):not(.agenda-row):not(.record-line):not(.invoice-link):not(.note-card):not(.draft-select):not(.calendar-day):not(.search-result):not(.project-row):not(.tree-add):not(.file-row),
-.ledger-export > summary {
-  position: relative;
-  overflow: hidden;
-  transform: translate3d(var(--lg-tx, 0px), var(--lg-ty, 0px), 0)
-    scale(var(--lg-sx, 1), var(--lg-sy, 1));
-  will-change: transform;
-}
-
-/* Press-point LIGHT + GLOW specular bloom — strictly invisible on hover! */
-button:not(.ledger-title):not(.ledger-reference):not(.reference-chip):not(.agenda-row):not(.record-line):not(.invoice-link):not(.note-card):not(.draft-select):not(.calendar-day):not(.search-result):not(.project-row):not(.tree-add):not(.file-row)::after,
-.ledger-export > summary::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  opacity: calc(var(--lg-glow, 0) * 0.92);
-  background: radial-gradient(
-    circle 72px at var(--lg-px, 50%) var(--lg-py, 50%),
-    rgba(255, 255, 255, 0.58) 0%,
-    rgba(255, 246, 238, 0.24) 44%,
-    transparent 74%
-  );
-  mix-blend-mode: soft-light;
-}
-
-/* Tinted crimson buttons: color-preserving bright specular pulse (never milky grey!) */
-button.primary::after {
-  background: radial-gradient(
-    circle 84px at var(--lg-px, 50%) var(--lg-py, 50%),
-    rgba(255, 238, 224, 0.72) 0%,
-    rgba(255, 160, 120, 0.26) 45%,
-    transparent 76%
-  );
-  mix-blend-mode: plus-lighter;
-}
-
-/* Subtle press highlight for interactive list rows & cards */
-[data-lg-row-pressed="true"] {
-  transform: scale(0.994) !important;
-  transition: transform 0.1s var(--ease-out) !important;
-}
-
-/* --- 4. Shared Glass Control Groups (Law 4: Share verb) --- */
 .lg-group {
   display: inline-flex;
   align-items: center;
-  padding: 3px;
   gap: 2px;
-  border-radius: 12px;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.82) 0%,
-    rgba(247, 242, 236, 0.74) 100%
-  );
-  border: 1px solid rgba(90, 32, 24, 0.11);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.92),
-    inset 0 -1px 0 rgba(90, 32, 24, 0.04),
-    0 2px 8px rgba(74, 24, 18, 0.05);
-  -webkit-backdrop-filter: blur(14px) saturate(1.5);
-  backdrop-filter: blur(14px) saturate(1.5);
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline-strong);
+  background: transparent;
 }
 
-/* --- 5. Fluid Enter / Rise / Arrive Keyframes (Tempo: quick — 220–260ms) --- */
 @keyframes lg-page-enter {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 7px, 0);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
+  0% { opacity: 0; transform: translate3d(0, 4px, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 @keyframes lg-dialog-rise {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.955);
-  }
-  65% {
-    opacity: 1;
-    transform: translate3d(0, -1.5px, 0) scale(1.006);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-  }
+  0% { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.98); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes lg-drawer-slide {
-  0% {
-    opacity: 0.4;
-    transform: translate3d(28px, 0, 0);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
+  0% { opacity: 0; transform: translate3d(18px, 0, 0); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 @keyframes lg-backdrop-in {
-  0% {
-    opacity: 0;
-  }
-  100% {
-    opacity: 1;
-  }
+  0% { opacity: 0; }
+  100% { opacity: 1; }
 }
 
 @keyframes lg-toast-arrive {
-  0% {
-    opacity: 0;
-    transform: translate3d(-50%, 18px, 0) scale(0.92);
-  }
-  65% {
-    opacity: 1;
-    transform: translate3d(-50%, -2px, 0) scale(1.015);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(-50%, 0, 0) scale(1);
-  }
+  0% { opacity: 0; transform: translate3d(-50%, 10px, 0); }
+  100% { opacity: 1; transform: translate3d(-50%, 0, 0); }
 }
 
 @keyframes lg-popover-unfold {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, -6px, 0) scale(0.96);
-    filter: blur(3px);
-  }
-  100% {
-    opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-    filter: blur(0);
-  }
-}
-
-@keyframes lg-logo-float {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) rotate(0deg);
-  }
-  50% {
-    transform: translate3d(0, -6px, 0) rotate(-1.2deg);
-  }
+  0% { opacity: 0; transform: translate3d(0, 4px, 0) scale(0.98); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .lg-sliding-lens,
-  .brand-logo,
-  button,
-  .ledger-export > summary {
+  .brand-logo {
     transition: none !important;
     animation: none !important;
-    transform: none !important;
-  }
-  button::after,
-  .ledger-export > summary::after {
-    display: none !important;
   }
 }

@@ -6,6 +6,9 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use tauri::Manager;
 
+mod decision;
+pub use decision::*;
+
 type AppResult<T> = Result<T, String>;
 
 const KEYCHAIN_SERVICE: &str = "com.legalbiz.ai";
@@ -38,7 +41,11 @@ pub const DEFAULT_SYSTEM_PROMPT: &str = r#"你是法律业务管理系统的字�
 #[serde(rename_all = "camelCase")]
 pub struct AiSettings {
     #[serde(default)]
-    pub provider: String, // "openai" | "deepseek" | "anthropic" | "doubao" | "custom"
+    pub provider: String,
+    #[serde(skip)]
+    pub session: String,
+    #[serde(skip)]
+    decision_key: bool,
     #[serde(default, skip_serializing)]
     pub api_key: String,
     #[serde(default)]
@@ -112,7 +119,7 @@ fn credential(settings: &AiSettings) -> AppResult<keyring::Entry> {
     if !cfg!(any(target_os = "macos", target_os = "windows")) {
         return Err("当前系统未启用原生凭据库。".into());
     }
-    keyring::Entry::new(KEYCHAIN_SERVICE, &keychain_username(settings))
+    keyring::Entry::new(if settings.decision_key { "com.legalbiz.decision" } else { KEYCHAIN_SERVICE }, &keychain_username(settings))
         .map_err(|e| format!("无法访问系统凭据库：{e}"))
 }
 
@@ -273,7 +280,12 @@ fn resolved_target(settings: &AiSettings) -> (String, String, String) {
     let model = if settings.model.trim().is_empty() {
         default_model(&provider).to_string()
     } else {
-        settings.model.trim().to_string()
+        let raw = settings.model.trim();
+        if provider == "opencode-go" {
+            raw.strip_prefix("opencode-go/").unwrap_or(raw).to_string()
+        } else {
+            raw.to_string()
+        }
     };
     (provider, base_url, model)
 }
@@ -367,6 +379,8 @@ pub async fn ai_test(app: tauri::AppHandle, mut settings: AiSettings) -> AppResu
 
 fn default_base_url(provider: &str) -> &'static str {
     match provider {
+        "opencode-go" => "https://opencode.ai/inference/go/openai/v1",
+        "opencode-decision" => "https://opencode.ai/inference/go/systemone/v1",
         "deepseek" => "https://api.deepseek.com/v1",
         "anthropic" | "claude" => "https://api.anthropic.com",
         "doubao" | "ark" | "volces" => "https://ark.cn-beijing.volces.com/api/v3",
@@ -376,11 +390,23 @@ fn default_base_url(provider: &str) -> &'static str {
 
 fn default_model(provider: &str) -> &'static str {
     match provider {
+        "opencode-go" => "kimi-k3",
+        "opencode-decision" => "jev-1.16",
         "deepseek" => "deepseek-flash",
         "anthropic" | "claude" => "claude-sonnet-4-5",
         "doubao" | "ark" | "volces" => "doubao-1-5-pro-32k-250115",
         _ => "gpt-4o-mini",
     }
+}
+
+fn chat_request(client: &reqwest::Client, base_url: &str, session: &str) -> reqwest::RequestBuilder {
+    let request = client.post(format!("{base_url}/chat/completions"));
+    if base_url != default_base_url("opencode-go") {
+        return request;
+    }
+    let id = if session.is_empty() { crate::ai_agent::new_session_id() } else { session.to_owned() };
+    request.header("User-Agent", concat!("LegalBiz/", env!("CARGO_PKG_VERSION")))
+        .header("x-opencode-session", id)
 }
 
 async fn call_openai_compatible(
@@ -403,7 +429,6 @@ async fn call_openai_compatible(
         max_tokens: Option<u32>,
         stream: bool,
     }
-    let url = format!("{}/chat/completions", base_url);
     let body = Body {
         model,
         messages,
@@ -411,8 +436,7 @@ async fn call_openai_compatible(
         max_tokens,
         stream: false,
     };
-    let resp = client
-        .post(&url)
+    let resp = chat_request(client, base_url, "")
         .timeout(Duration::from_secs(timeout))
         .bearer_auth(api_key)
         .header("Content-Type", "application/json")
@@ -653,6 +677,7 @@ pub(crate) async fn call_llm_with_tools(
         _ => {
             call_openai_with_tools(
                 client,
+                &settings.session,
                 timeout,
                 &base_url,
                 &api_key,
@@ -688,6 +713,7 @@ fn tool_options(base_url: &str, body: &mut serde_json::Value) {
 /// OpenAI-compatible chat with tools support.
 async fn call_openai_with_tools(
     client: &reqwest::Client,
+    session: &str,
     timeout: u64,
     base_url: &str,
     api_key: &str,
@@ -747,9 +773,7 @@ async fn call_openai_with_tools(
         _ => {}
     }
 
-    let url = format!("{}/chat/completions", base_url);
-    let resp = client
-        .post(&url)
+    let resp = chat_request(client, base_url, session)
         .timeout(Duration::from_secs(timeout))
         .bearer_auth(api_key)
         .header("Content-Type", "application/json")

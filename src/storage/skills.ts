@@ -1,3 +1,4 @@
+import { litigation } from '../shared/routing'
 import { invoke } from '@tauri-apps/api/core'
 import { isTauri, safeParse } from './app-state'
 
@@ -28,10 +29,18 @@ const saveDemo = (workspacePath: string, skills: SkillInfo[]) => {
 }
 
 export async function listSkills(workspacePath: string): Promise<SkillInfo[]> {
-  if (isTauri()) return invoke<SkillInfo[]>('list_skills', { workspacePath })
-  const skills = loadDemo(workspacePath)
-  if (!localStorage.getItem(demoKey(workspacePath))) saveDemo(workspacePath, skills)
-  return skills
+  const skills = isTauri() ? await invoke<SkillInfo[]>('list_skills', { workspacePath }) : loadDemo(workspacePath)
+  const key = demoKey(workspacePath) + ':litigation-3.2.1'
+  if (!isTauri() && !localStorage.getItem(key)) {
+    const next = [...skills, ...litigation.filter(s => !skills.some(i => i.id === s.id)).map(s => ({ ...s, enabled: false, builtin: true }))]
+    saveDemo(workspacePath, next)
+    localStorage.setItem(key, '1')
+    return next
+  }
+  return skills.map(s => {
+    const source = s.builtin && litigation.find(item => item.id === s.id)
+    return source ? { ...s, name: source.name } : s
+  })
 }
 
 export async function readSkill(workspacePath: string, id: string): Promise<string> {

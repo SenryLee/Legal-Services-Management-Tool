@@ -1,8 +1,8 @@
 /**
- * BrandLogo — Uses the user's custom mascot artwork (`src/assets/法律工作站logo.png`)
- * wrapped in a precision Liquid Glass optical lens frame.
+ * BrandLogo — Original full-color transparent gavel mascot adapted for both
+ * pure white (#FFFFFF) and carbon black (#0A0A0A) Apple monochrome surfaces.
  */
-import logoUrl from '../assets/法律工作站logo.png'
+import logoUrl from '../assets/logo-transparent.png'
 
 export function BrandLogo({
   size = 'md',

@@ -553,7 +553,9 @@ async fn run_agent_loop(
         // Check for dangerous tools requiring confirmation
         let policy = crate::workspace::read_or_create_config(Path::new(&workspace_root))?.ai_policy;
         let has_dangerous = result.tool_calls.iter().any(|tc| {
-            if is_dangerous_tool(&tc.name) {
+            if tc.name == "resolve_templates" {
+                true
+            } else if is_dangerous_tool(&tc.name) {
                 require_confirmation || policy.require_confirmation_before_write
             } else {
                 policy.require_confirmation_before_read
@@ -1086,7 +1088,7 @@ pub struct SessionStart {
     pub skills_loaded: Vec<String>,
 }
 
-fn new_session_id() -> String {
+pub(crate) fn new_session_id() -> String {
     static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     format!(
         "s-{}-{}",
@@ -1176,7 +1178,8 @@ pub async fn agent_session_send(
     app_handle: tauri::AppHandle,
     state: tauri::State<'_, AgentSessions>,
 ) -> Result<serde_json::Value, String> {
-    let settings = ai::request_settings(&app_handle)?;
+    let mut settings = ai::request_settings(&app_handle)?;
+    settings.session = session_id.clone();
     let session = take_session(&state, &session_id)?;
     let root = Path::new(&session.workspace_root).to_path_buf();
     if !crate::workspace::is_initialized_workspace(&root) {
@@ -1212,6 +1215,7 @@ pub async fn agent_session_send(
 #[derive(serde::Deserialize)]
 pub struct Approval {
     index: usize,
+    templates: Option<String>,
     revision: Option<String>,
 }
 
@@ -1244,6 +1248,16 @@ fn apply_batch(
         let write = call.name == "propose_record_changes";
         let result = match approved.iter().find(|a| a.index == i) {
             None => Err("用户未批准，已跳过。".into()),
+            Some(a) if call.name == "resolve_templates" => a
+                .templates
+                .as_ref()
+                .filter(|text| text.len() <= 32000)
+                .map(|text| ToolResult {
+                    tool_call_id: call.id.clone(),
+                    content: text.clone(),
+                    error: None,
+                })
+                .ok_or_else(|| "模板查询缺失或过长，请缩小范围。".into()),
             Some(a) if write => match &a.revision {
                 Some(rev) => execute_tool_impl(call, &session.workspace_root, Some((rev, &token))),
                 None => Err("记录版本缺失，请刷新。".into()),
@@ -1272,6 +1286,7 @@ fn apply_batch(
         let label = call.arguments["record_id"].as_str().unwrap_or(&call.name);
         let message = match result.error {
             Some(error) => format!("{}：{}", label, error),
+            None if call.name == "resolve_templates" => format!("模板匹配 · {}", result.content),
             None if write => result.content,
             None => format!("{} 已读取。", label),
         };
@@ -1352,6 +1367,7 @@ mod session_tests {
         let approve = || Approval {
             index: 0,
             revision: a.revision.clone(),
+            templates: None,
         };
         assert!(apply_batch(&mut session, "expired", &[approve()]).is_err());
         let result = apply_batch(&mut session, "round", &[approve()]).unwrap();

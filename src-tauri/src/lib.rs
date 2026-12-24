@@ -11,6 +11,7 @@ mod attachments;
 mod config;
 mod demo;
 mod drafting;
+mod template_libraries;
 mod inbox;
 mod litigation_organizer;
 mod notes;
@@ -532,6 +533,10 @@ pub fn run() {
             ai::ai_default_system_prompt,
             ai::ai_chat,
             ai::ai_test,
+            ai::load_decision,
+            ai::save_decision,
+            ai::decide,
+            ai::go_models,
             inbox::inbox_import_file,
             inbox::inbox_import_file_by_path,
             inbox::inbox_import_from_bytes,
@@ -541,6 +546,9 @@ pub fn run() {
             inbox::inbox_confirm_attach,
             inbox::inbox_skip,
             inbox::inbox_list_processed,
+            template_libraries::template_libraries,
+            template_libraries::template_rules,
+            template_libraries::read_library_template,
             drafting::drafting_read_metadata,
             inbox::inbox_read_file_bytes,
             inbox::inbox_clear_all,

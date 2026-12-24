@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bot, Check, Loader2, Send, Settings2, X } from 'lucide-react'
 import type { RecordSummary } from '../../domain'
+import { skillLabel } from '../../shared/routing'
+import { suggestSkills } from '../../storage/decision'
+import { listSkills } from '../../storage/skills'
 import { isTauri } from '../../storage/app-state'
 import {
   confirmSession, endSession, sendSessionMessage, startSession,
@@ -11,18 +14,21 @@ import { confirmAiRequest, loadAiSettings } from '../../storage/ai'
 import { confirmAction, friendlyError } from '../../shared/utils'
 
 interface ChatEntry {
+  templates?: import('../../shared/routing').TemplateRef[]
   role: 'user' | 'assistant'
   content: string
   undo?: string
 }
 
 export default function AssistantPane({
-  workspacePath, records, projectPath, selectedSkills, seedMessage,
+  workspacePath, records, projectPath, selectedSkills, seedMessage, onDraft, onMatch,
   aiReady, onConfigureAi, onChanges, onRefresh, setStatus, className,
 }: {
   workspacePath: string
   records: RecordSummary[]
   projectPath?: string
+  onMatch?: (task: import('../../shared/routing').TemplateTask) => void
+  onDraft: (ref: import('../../shared/routing').TemplateRef) => void
   selectedSkills?: string[]
   seedMessage?: string
   aiReady: boolean
@@ -33,6 +39,7 @@ export default function AssistantPane({
   className?: string
 }) {
   const mounted = useRef(false)
+  const [suggested, setSuggested] = useState<string[]>([])
   const [entries, setEntries] = useState<ChatEntry[]>([])
   const [pending, setPending] = useState<AgentTurn | null>(null)
   const [selected, setSelected] = useState<number[]>([])
@@ -59,7 +66,7 @@ export default function AssistantPane({
 
   const ensureSession = async (): Promise<SessionHandle | null> => {
     if (handleRef.current) return handleRef.current
-    const started = await startSession({ workspacePath, projectPath, selectedSkills })
+    const started = await startSession({ workspacePath, projectPath, selectedSkills: selectedSkills ?? suggested })
     if (!mounted.current) {
       void endSession(started)
       return null
@@ -84,6 +91,7 @@ export default function AssistantPane({
     if ((!text && !resume) || busy || pending) return
     setBusy(true)
     setError('')
+    let approved = false
     try {
       const session = await ensureSession()
       if (!session) return
@@ -91,11 +99,12 @@ export default function AssistantPane({
         const project = projectPath && records.find(r => r.path === projectPath)
         await confirmAiRequest(await loadAiSettings(), [
           project ? `项目「${project.title}」（${project.id}）的字段及办案记录前 1500 字` : '工作区指令',
-          '技能：' + (session.skillsLoaded.join('、') || '无'),
+          '技能：' + (session.skillsLoaded.map(skillLabel).join('、') || '无'),
           '将发送本次指令、会话历史、所列技能内容和获准读取的材料。'
         ].join('\n'))
       }
       if (!mounted.current) return
+      approved = true
       if (!resume) {
         setEntries(current => [...current, { role: 'user', content: text }])
         setDraft('')
@@ -103,6 +112,10 @@ export default function AssistantPane({
       await respond(session, text)
     } catch (e) {
       setError(friendlyError(e))
+      if (!approved && !entries.length && handleRef.current) {
+        void endSession(handleRef.current)
+        handleRef.current = null
+      }
       if (!resume) setDraft(text)
     } finally {
       setBusy(false)
@@ -127,7 +140,7 @@ export default function AssistantPane({
       const { outcomes, changes } = await confirmSession(session, pending, indices, workspacePath, records)
       if (!mounted.current) return
       setPending(null)
-      setEntries(current => [...current, ...outcomes.map(o => ({ role: 'assistant' as const, content: o.message, undo: o.undo }))])
+      setEntries(current => [...current, ...outcomes.map(o => ({ role: 'assistant' as const, content: o.message, undo: o.undo, templates: o.templates }))])
       setStatus(outcomes.map(o => o.message).join('；'))
       let latest = records
       if (changes && onChanges) onChanges(changes)
@@ -176,6 +189,8 @@ export default function AssistantPane({
     <div className="chat-log" ref={logRef}>
       {entries.map((entry, index) => (
         <div key={index} className={'chat-bubble ' + entry.role}>{entry.content}
+          {entry.templates?.map(t => <button key={t.id} disabled={busy} onClick={() => onDraft(t)}>
+            进入起草 · {t.title} · {t.version.slice(0,8)}</button>)}
           {entry.undo && <button disabled={busy} onClick={() => void undo(entry.undo!)}>撤销本次写入</button>}
         </div>
       ))}
@@ -209,13 +224,31 @@ export default function AssistantPane({
       {retry && !busy && <button onClick={() => void send('', true)}>仅重试模型回复</button>}
       {error && <p className="np-error">{error}</p>}
     </div>
+    {!selectedSkills && !entries.length && !busy && <div className="composer-skills">
+      <button type="button" disabled={busy || !draft.trim()} className="skill-chip" onClick={async () => {
+        setBusy(true)
+        try {
+          const next = await suggestSkills(draft, await listSkills(workspacePath))
+          setSuggested(next)
+          setError(next.length ? '' : '未匹配到已启用的技能，可直接发送。')
+        } catch (e) { setError(friendlyError(e)) }
+        finally { setBusy(false) }
+      }}>智能选择技能</button>
+      {onMatch && <button className="skill-chip" disabled={!draft.trim()} onClick={() => onMatch({instruction:draft, skills:suggested})}>匹配模板</button>}
+      {suggested.map(id => <button className="skill-chip chosen" key={id} onClick={() => setSuggested(suggested.filter(s => s !== id))}>{skillLabel(id)} ×</button>)}
+    </div>}
     <form className="chat-input" onSubmit={event => { event.preventDefault(); void send(draft) }}>
-      <textarea rows={2} value={draft} onChange={event => setDraft(event.target.value)}
-        onKeyDown={event => {
-          if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send(draft) }
-        }}
-        placeholder={projectPath ? '在这个项目里：…' : '例如：把今天的沟通记进岚山案的台账'} />
-      <button type="submit" className="primary" disabled={busy || !!pending || !draft.trim()}><Send size={15} /></button>
+      <div className="chat-input-box">
+        <textarea rows={2} value={draft} onChange={event => setDraft(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void send(draft) }
+          }}
+          placeholder={projectPath ? '针对本案提问或下达指令…' : '例如：把今天的沟通记进岚山案的台账'} />
+        <div className="chat-input-foot">
+          <span className="muted" style={{ fontSize: 11 }}>Enter 发送 · 写入前先提案</span>
+          <button type="submit" className="primary" disabled={busy || !!pending || !draft.trim()} aria-label="发送"><Send size={13} /></button>
+        </div>
+      </div>
     </form>
   </div>
 }

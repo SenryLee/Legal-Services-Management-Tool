@@ -1,0 +1,188 @@
+[
+  {
+    "id": "lit-master",
+    "name": "民商事诉讼总控",
+    "description": "按程序阶段和代理立场梳理案件进度、待办事项和所需材料。",
+    "group": "接案与分析"
+  },
+  {
+    "id": "lit-intake",
+    "name": "接案与会谈委托",
+    "description": "准备面谈提纲，核对利冲、代理范围、报价和委托手续。",
+    "group": "接案与分析"
+  },
+  {
+    "id": "lit-case-analysis",
+    "name": "案件分析与策略",
+    "description": "还原时间线，拆解争点、请求权基础和可选诉讼方案。",
+    "group": "接案与分析"
+  },
+  {
+    "id": "lit-evidence",
+    "name": "证据与质证",
+    "description": "梳理证据链、证明目的、质证意见及补证缺口。",
+    "group": "接案与分析"
+  },
+  {
+    "id": "lit-research",
+    "name": "法律检索与类案分析",
+    "description": "设计检索式，对照法律依据、裁判理由与本案差异。",
+    "group": "接案与分析"
+  },
+  {
+    "id": "lit-deadlines",
+    "name": "期限与日程",
+    "description": "核对送达凭证、起算依据、截止日期和提醒节点。",
+    "group": "接案与分析"
+  },
+  {
+    "id": "lit-client-comms",
+    "name": "客户沟通与留痕",
+    "description": "整理会谈纪要、进度汇报、风险提示及待确认事项。",
+    "group": "接案与分析"
+  },
+  {
+    "id": "lit-sue-plaintiff",
+    "name": "原告起诉与立案",
+    "description": "核查主体、管辖、诉讼请求、保全及立案材料。",
+    "group": "一审与仲裁"
+  },
+  {
+    "id": "lit-defend-defendant",
+    "name": "被告应诉与反制",
+    "description": "排查应诉期限、管辖异议、答辩要点及反诉方案。",
+    "group": "一审与仲裁"
+  },
+  {
+    "id": "lit-arb-claimant",
+    "name": "商事仲裁申请",
+    "description": "核对仲裁协议、仲裁请求、选任仲裁员和保全安排。",
+    "group": "一审与仲裁"
+  },
+  {
+    "id": "lit-arb-respondent",
+    "name": "商事仲裁答辩",
+    "description": "分析管辖异议、答辩证据及反请求。",
+    "group": "一审与仲裁"
+  },
+  {
+    "id": "lit-motions",
+    "name": "程序申请",
+    "description": "梳理保全、调查取证、鉴定等申请的条件、材料和时点。",
+    "group": "一审与仲裁"
+  },
+  {
+    "id": "lit-hearing",
+    "name": "庭审准备与复盘",
+    "description": "按立场准备发问、质证和辩论提纲，整理庭后事项。",
+    "group": "一审与仲裁"
+  },
+  {
+    "id": "lit-judgment-review",
+    "name": "裁判评析与救济",
+    "description": "对照诉请和判项，分析裁判理由、救济路径及期限。",
+    "group": "裁判、救济与执行"
+  },
+  {
+    "id": "lit-appeal",
+    "name": "二审上诉",
+    "description": "归纳一审事实、法律适用和程序争议，组织上诉理由与新证据。",
+    "group": "裁判、救济与执行"
+  },
+  {
+    "id": "lit-appeal-response",
+    "name": "二审答辩",
+    "description": "逐项回应上诉理由，核查一审认定及二审证据。",
+    "group": "裁判、救济与执行"
+  },
+  {
+    "id": "lit-retrial",
+    "name": "再审与检察监督",
+    "description": "对照法定事由梳理再审申请、答辩、听证及监督材料。",
+    "group": "裁判、救济与执行"
+  },
+  {
+    "id": "lit-enforce-creditor",
+    "name": "申请强制执行",
+    "description": "核查生效、履行情况、财产线索及追加被执行人条件。",
+    "group": "裁判、救济与执行"
+  },
+  {
+    "id": "lit-enforce-debtor",
+    "name": "执行异议与和解",
+    "description": "区分被执行人和案外人立场，分析异议、担保与和解方案。",
+    "group": "裁判、救济与执行"
+  },
+  {
+    "id": "lit-archive",
+    "name": "结案与归档",
+    "description": "核验结案方式，编排卷宗目录，检查缺件和交接记录。",
+    "group": "裁判、救济与执行"
+  },
+  {
+    "id": "lit-drafting",
+    "name": "诉讼文书起草",
+    "description": "按立场和文种组织初稿，列明模板需求、附件与待填字段。",
+    "group": "文书与复核"
+  },
+  {
+    "id": "lit-template-manager",
+    "name": "文书模板制作与维护",
+    "description": "梳理母版字段、固定条款、替换范围和版本验收清单。",
+    "group": "文书与复核"
+  },
+  {
+    "id": "lit-quality-review",
+    "name": "文书复核",
+    "description": "独立核对原件、授权、诉请、金额和关联文书，列出退修事项。",
+    "group": "文书与复核"
+  },
+  {
+    "id": "dp-core",
+    "name": "专项案件识别",
+    "description": "识别家事、劳动和借贷争议，梳理脱敏、参数及核验要求。",
+    "group": "专项案件与材料"
+  },
+  {
+    "id": "dp-analysis",
+    "name": "专项争点分析",
+    "description": "核对案由，按争点整理正反证据、判断理由和法官询问清单。",
+    "group": "专项案件与材料"
+  },
+  {
+    "id": "dp-marriage",
+    "name": "婚姻家事",
+    "description": "梳理婚姻关系、财产债务、抚养安排及探望证据。",
+    "group": "专项案件与材料"
+  },
+  {
+    "id": "dp-labor",
+    "name": "劳动争议",
+    "description": "按劳动者或用人单位立场整理劳动仲裁、解除、工资与工伤材料。",
+    "group": "专项案件与材料"
+  },
+  {
+    "id": "dp-lending",
+    "name": "民间借贷",
+    "description": "匹配借据、交付和还款流水，排查续借、担保及利息争议。",
+    "group": "专项案件与材料"
+  },
+  {
+    "id": "dp-media",
+    "name": "流水与音像材料整理",
+    "description": "从已转写的文本整理流水、回单、聊天和录音，标注原件待核项。",
+    "group": "专项案件与材料"
+  },
+  {
+    "id": "dp-calc",
+    "name": "金额计算与核对",
+    "description": "整理计算参数、分段口径和脚本复核清单，缺少计算结果时不估算。",
+    "group": "专项案件与材料"
+  },
+  {
+    "id": "dp-documents",
+    "name": "专项文书比对",
+    "description": "核对律所稿与法院要素式表单的主体、诉请、事实和金额。",
+    "group": "专项案件与材料"
+  }
+]

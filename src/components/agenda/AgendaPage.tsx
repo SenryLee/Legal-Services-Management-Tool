@@ -9,8 +9,21 @@ import { createRecord, deleteRecord, getRecordDetail, updateRecord } from '../..
 import { buildRelationIndex, prepareRecord, type RelationTarget } from '../../shared/relations'
 import DynamicForm from '../DynamicForm'
 import CalendarMonthView from '../CalendarMonthView'
+import Tasks from '../automations/Tasks'
 
-export default function AgendaPage({ intent, onDirtyChange, snapshot, month, setMonth, onOpen, onOpenReference, setStatus, onSnapshot }: {
+export default function AgendaPage({
+  intent,
+  onDirtyChange,
+  snapshot,
+  month,
+  setMonth,
+  onOpen,
+  onOpenReference,
+  setStatus,
+  onSnapshot,
+  aiReady = false,
+  onConfigureAi = () => {},
+}: {
   intent?: { action: 'create' | 'edit'; id?: string }
   onDirtyChange: (dirty: boolean) => void
   snapshot: WorkspaceSnapshot
@@ -20,20 +33,23 @@ export default function AgendaPage({ intent, onDirtyChange, snapshot, month, set
   onOpenReference: (target: RelationTarget) => void
   setStatus: (status: string) => void
   onSnapshot: (snapshot: WorkspaceSnapshot) => void
+  aiReady?: boolean
+  onConfigureAi?: () => void
 }) {
   const records = snapshot.records
   const [overdue, setOverdue] = useState(false)
-  const [editor, setEditor] = useState<'new' | RecordSummary | null>(null)
   const today = todayIso()
+  const [selectedDate, setSelectedDate] = useState(today)
+  const [editor, setEditor] = useState<'new' | 'selected' | RecordSummary | null>(null)
   const items = useMemo(() => collectSchedules(records), [records])
   const late = items.filter(item => item.date && item.date < today)
   const list = overdue ? late : items.filter(item => !item.date || item.date >= today)
   const events = records.filter(record => record.module === 'calendar_event')
 
   const request = useRef(0)
-  const openEvent = async (event: RecordSummary | 'new') => {
+  const openEvent = async (event: RecordSummary | 'new' | 'selected') => {
     const current = ++request.current
-    if (event === 'new') return setEditor('new')
+    if (typeof event === 'string') return setEditor(event)
     if (event.module !== 'calendar_event') return onOpen(event)
     try {
       const detail = await getRecordDetail(snapshot.workspacePath, event)
@@ -60,43 +76,59 @@ export default function AgendaPage({ intent, onDirtyChange, snapshot, month, set
   }, [intent])
 
   return <div className="agenda-page">
-    <section className="agenda overview-card">
-      <div className="home-heading">
-        <h2>{overdue ? `已逾期 ${late.length} 项` : '近期日程'}</h2>
-        <div className="home-tabs lg-lens-track">
-          <button type="button" className={!overdue ? 'chosen' : ''} onClick={() => setOverdue(false)}>近期</button>
-          <button type="button" className={overdue ? 'chosen' : ''} onClick={() => setOverdue(true)}>逾期 <span>{late.length}</span></button>
-        </div>
-        <button type="button" className="primary" onClick={() => void openEvent('new')}><Plus size={15} />新建日程</button>
-      </div>
-      {!list.length && <div className="empty-state"><CalendarDays size={26} />
-        {overdue ? '没有逾期日程' : '暂时没有近期日程'}
-      </div>}
-      {list.map(item =>
-        <button key={item.key} className="agenda-row" onClick={() => void openEvent(item.record)}>
-          <time>{item.date ? item.date.slice(5).replace('-', '/') : '待定'}<small>{item.time || '全天'}</small></time>
-          <span className="activity-type" data-type={item.type}>{item.type}</span>
-          <span className="agenda-name">{item.title}</span>
-          <span className={item.date && item.date < today ? 'late' : 'muted'}>{formatDateLabel(item.date)}</span>
-        </button>)}
+    <section className="agenda-calendar">
+      <CalendarMonthView records={events} month={month || today.slice(0, 7)} setMonth={setMonth} onSelectedDateChange={setSelectedDate} onEdit={record => void openEvent(record)} />
     </section>
 
-    <section className="agenda-calendar ledger">
-      <CalendarMonthView records={events} month={month || today.slice(0, 7)} setMonth={setMonth} onEdit={record => void openEvent(record)} />
-    </section>
+    <aside className="agenda-side">
+      <section className="agenda overview-card">
+        <div className="home-heading">
+          <h2>{overdue ? `已逾期 ${late.length} 项` : '近期日程'}</h2>
+          <div className="home-tabs">
+            <button type="button" className={!overdue ? 'chosen' : ''} onClick={() => setOverdue(false)}>近期</button>
+            <button type="button" className={overdue ? 'chosen' : ''} onClick={() => setOverdue(true)}>逾期 <span>{late.length}</span></button>
+          </div>
+          <button type="button" className="primary" onClick={() => void openEvent('selected')}><Plus size={14} />新建</button>
+        </div>
+        {!list.length && <div className="empty-state"><CalendarDays size={22} />
+          {overdue ? '没有逾期日程' : '暂时没有近期日程'}
+        </div>}
+        {list.map(item =>
+          <button key={item.key} className="agenda-row" onClick={() => void openEvent(item.record)}>
+            <time>{item.date ? item.date.slice(5).replace('-', '/') : '待定'}<small>{item.time || '全天'}</small></time>
+            <span className="activity-type" data-type={item.type}>{item.type}</span>
+            <span className="agenda-name">{item.title}</span>
+            <span className={item.date && item.date < today ? 'late' : 'muted'}>{formatDateLabel(item.date)}</span>
+          </button>)}
+      </section>
+
+      <section className="agenda-tasks-block" style={{ paddingTop: 18, borderTop: '1px solid var(--hairline)' }}>
+        <Tasks
+          root={snapshot.workspacePath}
+          request={null}
+          ready={aiReady}
+          configure={onConfigureAi}
+          records={records}
+          onOpen={onOpen}
+          onChat={() => setStatus('可在工作台指令框继续处理定时任务结果。')}
+        />
+      </section>
+    </aside>
 
     {editor && (
-      <EventEditor onDirtyChange={onDirtyChange} key={editor === 'new' ? 'new' : editor.id}
-        snapshot={snapshot} record={editor === 'new' ? null : editor}
+      <EventEditor onDirtyChange={onDirtyChange} key={typeof editor === 'string' ? editor : editor.id}
+        defaultDate={editor === 'selected' ? selectedDate : today}
+        snapshot={snapshot} record={typeof editor === 'string' ? null : editor}
         records={records} onOpenReference={onOpenReference}
         onClose={() => setEditor(null)} onSnapshot={onSnapshot} setStatus={setStatus} />
     )}
   </div>
 }
 
-function EventEditor({ onDirtyChange, snapshot, record, records, onClose, onSnapshot, setStatus, onOpenReference }: {
+function EventEditor({ defaultDate, onDirtyChange, snapshot, record, records, onClose, onSnapshot, setStatus, onOpenReference }: {
   snapshot: WorkspaceSnapshot
   onDirtyChange: (dirty: boolean) => void
+  defaultDate: string
   record: RecordSummary | null
   records: RecordSummary[]
   onClose: () => void
@@ -109,7 +141,7 @@ function EventEditor({ onDirtyChange, snapshot, record, records, onClose, onSnap
   const relationIndex = useMemo(() => buildRelationIndex(records), [records])
   const [form, setForm] = useState<Record<string, unknown>>({
     title: '',
-    date: todayIso(),
+    date: defaultDate,
     time: '',
     event_type: '其他',
     status: '待处理',

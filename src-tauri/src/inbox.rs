@@ -957,6 +957,7 @@ mod tests {
                 base64::engine::general_purpose::STANDARD.encode(data),
                 "同名/协议".into(),
                 Some(id.clone()),
+                None,
             )
             .unwrap()
         };

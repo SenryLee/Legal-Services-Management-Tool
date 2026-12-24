@@ -16,7 +16,7 @@ import { isTauri } from './app-state'
 
 const aiSettingsLocalKey = 'legalbiz-ai-settings'
 
-const VALID_PROVIDERS = ['openai', 'deepseek', 'anthropic', 'doubao', 'custom'] as const
+const VALID_PROVIDERS = ['openai', 'deepseek', 'anthropic', 'doubao', 'opencode-go', 'custom'] as const
 
 const sanitizeNumber = (value: unknown, fallback: number, min: number, max: number): number => {
   if (value === null || value === undefined || value === '') return fallback

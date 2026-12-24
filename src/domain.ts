@@ -110,7 +110,7 @@ export interface ExtractionDraft {
   notice?: string
 }
 
-export type AiProvider = 'openai' | 'deepseek' | 'anthropic' | 'doubao' | 'custom'
+export type AiProvider = 'openai' | 'deepseek' | 'anthropic' | 'doubao' | 'opencode-go' | 'custom'
 
 export interface AISettings {
   provider: AiProvider
@@ -148,6 +148,12 @@ export const PROVIDER_PRESETS: Record<AiProvider, { label: string; baseUrl: stri
     baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
     model: 'doubao-1-5-pro-32k-250115',
     help: 'OpenAI 兼容接口。model 通常为方舟控制台开通的模型 endpoint id。',
+  },
+  'opencode-go': {
+    label: 'OpenCode Go',
+    baseUrl: 'https://opencode.ai/inference/go/openai/v1',
+    model: 'kimi-k3',
+    help: '输入 Go 控制台 API Key 和模型 ID，无需 opencode-go/ 前缀。对话服务面向编程代理，法律业务调用可能受限。决策模型在快速决策中选择。',
   },
   custom: {
     label: '自定义 (OpenAI 兼容)',

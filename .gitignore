@@ -42,3 +42,13 @@ release/
 # 会话工具目录
 .v2c/
 .zcode/
+
+# Local planning/process docs, prototypes, and architecture diagrams (kept locally, not synced to GitHub)
+docs/工作台定时任务实施与验收方案.md
+docs/工作台定时任务实施验证记录.md
+docs/工作台定时任务验收表.xlsx
+docs/改进分析报告-2026-07-03.md
+docs/架构改造与验收-2026-12-12.md
+docs/架构梳理与Rust选型-2026-12-12.md
+原型/
+项目架构图/

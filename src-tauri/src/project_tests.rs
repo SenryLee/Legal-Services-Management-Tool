@@ -61,9 +61,20 @@ fn skills_seed_toggle_and_prompt_composition() {
     let root = &vault.0;
     let ws: String = root.to_string_lossy().into();
     let skills = skills::list_skills(ws.clone()).unwrap();
-    assert_eq!(skills.len(), 5);
+    assert_eq!(skills.len(), 36);
     assert!(skills.iter().any(|skill| skill.id == "微信聊天分析"));
-    assert!(skills.iter().all(|skill| skill.enabled && skill.builtin));
+    assert!(skills.iter().all(|skill| skill.builtin));
+    assert_eq!(skills.iter().filter(|skill| skill.enabled).count(), 5);
+    let id = "dp-calc".to_string();
+    let selected = vec![id.clone()];
+    assert!(!skills::compose_system_prompt(root, None, &selected).unwrap().contains("技能：dp-calc"));
+    skills::toggle_skill(ws.clone(), id.clone(), true).unwrap();
+    let body = skills::read_skill(ws.clone(), id.clone()).unwrap();
+    assert!(body.chars().count() > 4000);
+    assert!(skills::compose_system_prompt(root, None, &selected).unwrap().contains(body.trim()));
+    assert!(root.join(".legalbiz/skills/lit-master/references/common-rules.md").is_file());
+    skills::delete_skill(ws.clone(), id.clone()).unwrap();
+    assert!(!skills::list_skills(ws.clone()).unwrap().iter().any(|s| s.id == id));
 
     skills::toggle_skill(ws.clone(), "更新台账".into(), false).unwrap();
     let skills = skills::list_skills(ws.clone()).unwrap();

@@ -4,6 +4,7 @@ import type { RecordSummary } from '../../domain'
 import { todayIso } from '../../shared/constants'
 import { confirmAction, friendlyError } from '../../shared/utils'
 import { isTauri } from '../../storage/app-state'
+import { skillLabel } from '../../shared/routing'
 import { listSkills, type SkillInfo } from '../../storage/skills'
 import { automation, emptyLibrary, type Run, type Library } from '../../storage/automations'
 import {
@@ -296,7 +297,7 @@ export default function Tasks({ root, records, request, onOpen, onChat, ready, c
           ? '日程、任务、项目标题与日期'
           : '项目档案字段、正文及关联日程') +
       '\n技能：' +
-      (x.skills.join('、') || '无') +
+      (x.skills.map(skillLabel).join('、') || '无') +
       '\n' +
       x.instruction
     )
@@ -605,7 +606,7 @@ export default function Tasks({ root, records, request, onOpen, onChat, ready, c
                         })
                       }
                     >
-                      {s}
+                      {skillLabel(s)}
                       {skills.some((a) => a.id === s) ? '' : '（不可用）'}
                     </button>
                   ))}

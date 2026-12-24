@@ -65,6 +65,7 @@ export default function ModulePanel(props: Props) {
     onFieldFilter, onSnapshot, setStatus, onOpenReference, intent } = props
   const definition = snapshot.config.modules[moduleKey]
   const [editor, setEditor] = useState<RecordSummary | 'new' | null>(null)
+  const [inspected, setInspected] = useState<RecordSummary | null>(null)
   const [attachmentRecord, setAttachmentRecord] = useState<RecordSummary | null>(null)
   const [organizerRecord, setOrganizerRecord] = useState<RecordSummary | null>(null)
   const [page, setPage] = useState(1)
@@ -299,67 +300,115 @@ export default function ModulePanel(props: Props) {
       {calendar ? (
         <CalendarMonthView records={filtered} month={month} setMonth={setMonth} onEdit={edit} />
       ) : (
-        <section className="ledger-sheet">
-          <div className="ledger-scroll">
-            <table className={allColumns ? 'expanded' : ''}>
-              <thead>
-                <tr>
-                  <th>{definition.fields.find((f) => f.key === 'name' || f.key === 'title')?.label || '标题'}</th>
-                  {ledgerFields.map((field) => (
-                    <th key={field.key} className={`${field.type} col-${field.key}`}>{field.label}</th>
-                  ))}
-                  <th className="ledger-actions">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pagedRecords.map((record) => (
-                  <tr key={record.path ?? record.id}>
-                    <td>
-                      <button className="ledger-title" title={record.title} disabled={busy || !record.path}
-                        onClick={() => (isCase && props.onOpenCase ? props.onOpenCase(record) : edit(record))}>
-                        <strong>{record.title}</strong><small>{record.id}</small>
-                      </button>
-                    </td>
+        <div className={'ledger-split' + (inspected ? ' has-inspector' : '')}>
+          <section className="ledger-sheet">
+            <div className="ledger-scroll">
+              <table className={allColumns ? 'expanded' : ''}>
+                <thead>
+                  <tr>
+                    <th>{definition.fields.find((f) => f.key === 'name' || f.key === 'title')?.label || '标题'}</th>
                     {ledgerFields.map((field) => (
-                      <td key={field.key} className={`${field.type} col-${field.key}`}>
-                        <RelationCell field={field} record={record} relationIndex={relationIndex} onOpenReference={onOpenReference} />
-                      </td>
+                      <th key={field.key} className={`${field.type} col-${field.key}`}>{field.label}</th>
                     ))}
-                    <td className="ledger-actions">
-                      <div>
-                        <button title="修改记录" disabled={busy || !record.path} onClick={() => edit(record)}><Pencil size={15} /></button>
-                        <button title="附件" disabled={!record.path} onClick={() => setAttachmentRecord(record)}><Paperclip size={15} /></button>
-                        {moduleKey === 'litigation' && <button title="案件文件整理" disabled={!record.path} onClick={() => setOrganizerRecord(record)}><FolderKanban size={15} /></button>}
-                        <button className="danger" title="删除记录" disabled={busy || !record.path} onClick={() => handleDelete(record)}><Trash2 size={15} /></button>
-                      </div>
-                    </td>
+                    <th className="ledger-actions">操作</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            {!pagedRecords.length && (
-              <div className="ledger-empty">
-                <strong>{hasFilters ? '没有匹配的记录' : `暂无${labels[moduleKey]}`}</strong>
-                {hasFilters ? <button onClick={clearFilters}>清空筛选，显示全部</button> :
-                  <button className="ghost" onClick={() => setEditor('new')}><Plus size={15} />新建{labels[moduleKey]}</button>}
+                </thead>
+                <tbody>
+                  {pagedRecords.map((record) => (
+                    <tr
+                      key={record.path ?? record.id}
+                      className={inspected?.id === record.id ? 'inspected' : ''}
+                      onClick={() => setInspected(record)}
+                    >
+                      <td>
+                        <button
+                          className="ledger-title"
+                          title={record.title}
+                          disabled={busy || !record.path}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            if (isCase && props.onOpenCase) props.onOpenCase(record)
+                            else edit(record)
+                          }}
+                        >
+                          <strong>{record.title}</strong><small>{record.id}</small>
+                        </button>
+                      </td>
+                      {ledgerFields.map((field) => (
+                        <td key={field.key} className={`${field.type} col-${field.key}`}>
+                          <RelationCell field={field} record={record} relationIndex={relationIndex} onOpenReference={onOpenReference} />
+                        </td>
+                      ))}
+                      <td className="ledger-actions" onClick={(e) => e.stopPropagation()}>
+                        <div>
+                          <button title="修改记录" disabled={busy || !record.path} onClick={() => edit(record)}><Pencil size={14} /></button>
+                          <button title="附件" disabled={!record.path} onClick={() => setAttachmentRecord(record)}><Paperclip size={14} /></button>
+                          {moduleKey === 'litigation' && <button title="案件文件整理" disabled={!record.path} onClick={() => setOrganizerRecord(record)}><FolderKanban size={14} /></button>}
+                          <button className="danger" title="删除记录" disabled={busy || !record.path} onClick={() => handleDelete(record)}><Trash2 size={14} /></button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!pagedRecords.length && (
+                <div className="ledger-empty">
+                  <strong>{hasFilters ? '没有匹配的记录' : `暂无${labels[moduleKey]}`}</strong>
+                  {hasFilters ? <button onClick={clearFilters}>清空筛选，显示全部</button> :
+                    <button className="ghost" onClick={() => setEditor('new')}><Plus size={15} />新建{labels[moduleKey]}</button>}
+                </div>
+              )}
+            </div>
+            <footer>
+              <span>共 {filtered.length} 条</span>
+              {columns.length > selected.length && selected.length > 0 && (
+                <button className="ghost" aria-pressed={allColumns} onClick={() => setAllColumns(!allColumns)}>
+                  <Columns3 size={14} />{allColumns ? '精简列' : '全部列'}
+                </button>
+              )}
+              <select aria-label="每页条数" value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
+                {[10, 20, 50].map((size) => <option key={size} value={size}>每页 {size} 条</option>)}
+              </select>
+              <button title="上一页" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={15} /></button>
+              <span>{currentPage} / {totalPages}</span>
+              <button title="下一页" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}><ChevronRight size={15} /></button>
+            </footer>
+          </section>
+
+          {inspected && (
+            <aside className="ledger-inspector" aria-label="快速检视">
+              <div className="inspector-head">
+                <span>快速检视 · {inspected.id}</span>
+                <button type="button" className="icon-ctl-sm" aria-label="关闭检视" onClick={() => setInspected(null)}>
+                  <X size={13} />
+                </button>
               </div>
-            )}
-          </div>
-          <footer>
-            <span>共 {filtered.length} 条</span>
-            {columns.length > selected.length && selected.length > 0 && (
-              <button className="ghost" aria-pressed={allColumns} onClick={() => setAllColumns(!allColumns)}>
-                <Columns3 size={14} />{allColumns ? '精简列' : '全部列'}
-              </button>
-            )}
-            <select aria-label="每页条数" value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
-              {[10, 20, 50].map((size) => <option key={size} value={size}>每页 {size} 条</option>)}
-            </select>
-            <button title="上一页" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={15} /></button>
-            <span>{currentPage} / {totalPages}</span>
-            <button title="下一页" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)}><ChevronRight size={15} /></button>
-          </footer>
-        </section>
+              <div className="inspector-title">{inspected.title}</div>
+              <div className="inspector-kv">
+                {columns.slice(0, 8).map((field) => {
+                  const val = textValue(inspected.fields[field.key])
+                  if (!val) return null
+                  return (
+                    <div key={field.key}>
+                      <span>{field.label}</span>
+                      <strong>{val}</strong>
+                    </div>
+                  )
+                })}
+              </div>
+              <div className="inspector-actions">
+                {isCase && props.onOpenCase && (
+                  <button type="button" className="primary" onClick={() => props.onOpenCase?.(inspected)}>
+                    打开项目
+                  </button>
+                )}
+                <button type="button" onClick={() => edit(inspected)}>
+                  编辑字段
+                </button>
+              </div>
+            </aside>
+          )}
+        </div>
       )}
 
       {editor && (

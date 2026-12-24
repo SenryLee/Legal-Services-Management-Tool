@@ -40,6 +40,7 @@ export interface TemplateMetadata {
 export type TemplateStatus = 'ready' | 'new' | 'needs_conversion'
 
 export interface TemplateListItem {
+  version?: string
   id: string
   title: string
   description: string
@@ -134,10 +135,12 @@ export const saveDraft = async (
   base64Data: string,
   draftName: string,
   relatedRecordId?: string,
+  reference?: { id: string; version: string; library: string; form?: string; title: string },
 ): Promise<string> => {
   if (!isTauri()) {
     const key = `legalbiz-draft:${workspacePath}:${draftName}`
     localStorage.setItem(key, base64Data)
+    if (reference) localStorage.setItem(key + ':source', JSON.stringify(reference))
     return `browser://drafts/${draftName}`
   }
   return invoke<string>('drafting_save_draft', {
@@ -145,6 +148,7 @@ export const saveDraft = async (
     base64Data,
     draftName,
     relatedRecordId: relatedRecordId || null,
+    reference: reference ?? null,
   })
 }
 
@@ -614,6 +618,7 @@ export const generateTemplateDocx = async (
 export const generateDocument = async (
   templateBase64: string,
   variables: Record<string, string>,
+  double = false,
 ): Promise<string> => {
   const [{ default: Docxtemplater }, { default: PizZip }] = await Promise.all([
     import('docxtemplater'),
@@ -622,7 +627,7 @@ export const generateDocument = async (
   const doc = new Docxtemplater(new PizZip(templateBase64, { base64: true }), {
     paragraphLoop: true,
     linebreaks: true,
-    delimiters: { start: '{', end: '}' },
+    delimiters: double ? { start: '{{', end: '}}' } : { start: '{', end: '}' },
   })
 
   doc.render(variables)
